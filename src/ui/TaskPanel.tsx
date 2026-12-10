@@ -230,7 +230,8 @@ function Comments({ task, week }: { task: Task; week: WeekId }) {
       {[...task.comments].reverse().map((c) => (
         <article key={c.id}>
           <p className="muted small">
-            {c.author === 'claude' ? 'Claude' : 'You'}, {formatStamp(c.at)}
+            {c.author === 'you' ? 'You' : c.author.charAt(0).toUpperCase() + c.author.slice(1)},{' '}
+            {formatStamp(c.at)}
             {c.editedAt ? ', edited' : ''}
           </p>
           {editing === c.id ? (

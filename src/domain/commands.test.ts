@@ -377,3 +377,23 @@ describe('where a voice note ended up', () => {
     expect(kinds.sort()).toEqual(['comment', 'entry', 'link', 'pending', 'task']);
   });
 });
+
+describe('agents', () => {
+  it('keeps the name an agent signs its comment with', () => {
+    const week = JSON.stringify({
+      week: W50,
+      tasks: [
+        {
+          id: 'a',
+          title: 'Research vendors',
+          comments: [
+            { id: 'c1', author: 'dot', text: 'Three options, summary attached.', at },
+            { id: 'c2', author: '', text: 'Unsigned', at },
+          ],
+        },
+      ],
+    });
+    const comments = new Workspace({ 'weeks/2026-W50.json': week }).week(W50).tasks[0]!.comments;
+    expect(comments.map((c) => c.author)).toEqual(['dot', 'you']);
+  });
+});

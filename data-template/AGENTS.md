@@ -1,8 +1,9 @@
-# Circadian data: instructions for Claude
+# Circadian data: instructions for Claude and other agents
 
 This repository is one person's Circadian data: their tasks, notes and voice notes. The Circadian app reads
-and writes these files. You (Claude) read and write them too, through the GitHub connector. The app has no AI
-inside it, so everything that needs judgement happens when you run.
+and writes these files. You read and write them too, through a GitHub connection. "You" is Claude, or any
+other agent the person has pointed here. The app has no AI inside it, so everything that needs judgement
+happens when an agent runs.
 
 Read this file before changing anything here. Never change `.circadian/`, `.github/` or this file.
 
@@ -26,6 +27,24 @@ Do all of this in **one commit** where you can.
 If a note is clearly a change to something that exists ("mark the SOW task done", "move the review to
 Friday", "comment on the SOW task: question one is answered"), make that change directly instead of adding
 it to the inbox. Still save the note in the capture log.
+
+## Working from the backlog
+
+The person may ask you to treat this repository as your list of work. It is the one backlog shared by all of
+their agents, so work in a way the others, and the person, can follow.
+
+1. **Take only what you were pointed at.** That may be a Claude Project, a day, Unsorted, or named tasks. If
+   they did not say, take today's open tasks and nothing else. Open tasks have `"status": "open"`.
+2. **Do the work, then report on the task itself.** Add a comment saying what you did, what you found, and
+   anything you need from the person. Put links to what you produced in the comment.
+3. **Sign your comments.** Set `author` to your own name in lower case: `claude`, `dot`, `muse`, or whatever
+   the person calls you. Never use `you`; that is the person.
+4. **Mark a task done only when nothing is left for the person to do or check.** Otherwise leave it open and
+   say in the comment what is waiting on them.
+5. **Leave the plan alone.** Do not move, rename, drop or add tasks while working the backlog, unless the
+   person asked. If you find new work, add it to `inbox.json` so they can decide.
+6. **Do not redo another agent's work.** Read a task's comments first. If another agent already reported on
+   it, add to that instead of starting over.
 
 ## Files
 
@@ -88,7 +107,7 @@ with that `projectId` are your context: its open tasks, its entries, and the voi
 - `order` sorts tasks within a day. To add at the end, use one more than the highest in that day.
 - To move a task to a day in another week, remove it from one file and add it to the other, in one commit,
   and add 1 to `moves`.
-- When you comment, use `"author": "claude"`. If the comment came from a voice note, add that note's id as
+- When you comment, set `author` to your own name in lower case (`claude`, `dot`, `muse`). If the comment came from a voice note, add that note's id as
   `captureId`, so the app can show where the note ended up.
 - Leave `generated`, `recurringId`, `occurrence` and `missed` alone. The app manages recurring tasks.
 

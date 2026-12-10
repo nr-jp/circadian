@@ -5,7 +5,15 @@ import { repositoryName } from '../app/session';
 import { formatStamp } from '../domain/dates';
 import { newId, slugify } from '../domain/ids';
 import { paths } from '../domain/workspace';
-import { calendarSyncFiles, claudeInstruction, starterFiles, WORKFLOW_PATH } from '../data/template';
+import {
+  AGENT_EXAMPLES,
+  agentInstruction,
+  calendarSyncFiles,
+  claudeInstruction,
+  starterFiles,
+  VOICE_EXAMPLES,
+  WORKFLOW_PATH,
+} from '../data/template';
 import { Arc, Loader } from './Arc';
 import { CopyButton, useTodayIndex } from './kit';
 
@@ -290,6 +298,83 @@ export function RepositoryFiles({ quietWhenReady = false }: { quietWhenReady?: b
       <button type="button" className="btn btn-primary" onClick={write}>
         {view.meta ? 'Update the instructions' : 'Set up my repository'}
       </button>
+    </div>
+  );
+}
+
+function TryThis({ examples }: { examples: readonly { say: string; does: string }[] }) {
+  return (
+    <ul className="try">
+      {examples.map((example) => (
+        <li key={example.say}>
+          <div>
+            <p>“{example.say}”</p>
+            <p className="muted small">{example.does}</p>
+          </div>
+          <CopyButton text={example.say} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** How to leave a voice note, with things to try. */
+export function VoiceNoteGuide() {
+  return (
+    <div className="editor">
+      <ol className="steps-list">
+        <li>Open a new chat in Claude and tap the microphone on your keyboard.</li>
+        <li>
+          Start with the word <strong>Circadian</strong>. That one word is what tells Claude the note is for
+          here.
+        </li>
+        <li>
+          Say everything in one go. Claude saves it word for word, splits it up, and files each part with a
+          best guess.
+        </li>
+        <li>
+          Open your Inbox here and say yes, or put things where they belong. It updates within a minute.
+        </li>
+      </ol>
+      <h3>Try this</h3>
+      <TryThis examples={VOICE_EXAMPLES} />
+    </div>
+  );
+}
+
+/** Circadian as the one list of work that other agents take from and report back to. */
+export function AgentsGuide() {
+  const { session } = useApp();
+  const text = session.mode === 'demo' ? null : agentInstruction(repositoryName(session));
+  return (
+    <div className="editor">
+      <p className="muted">
+        Circadian is plain files in your own repository, so any agent that can open that repository can work
+        from it. Use it as the one backlog for all of them: you plan the week here, each agent takes what you
+        point it at, and it reports back as a comment on the task, signed with its name.
+      </p>
+      <ol className="steps-list">
+        <li>
+          In the agent, connect GitHub and give it access to your Circadian data repository. To report back it
+          needs to be allowed to write, not only read.
+        </li>
+        <li>Give it this once, as a standing instruction:</li>
+      </ol>
+      {text ? (
+        <>
+          <blockquote className="quote">{text}</blockquote>
+          <CopyButton text={text} label="Copy the instruction" />
+        </>
+      ) : (
+        <p className="muted">Connect your own repository to get the instruction to give your agents.</p>
+      )}
+      <h3>Try this</h3>
+      <TryThis examples={AGENT_EXAMPLES} />
+      <p className="muted small">
+        An agent you connect can read everything in your Circadian data, not only the tasks you point it at.
+        Connect the ones you trust with all of it. An agent that can only read can still take work from here
+        and report in its own chat.
+      </p>
     </div>
   );
 }

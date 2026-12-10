@@ -2,7 +2,15 @@ import { useApp, useEngine } from '../app/context';
 import { href } from '../app/router';
 import { DEMO_KEY, repositoryName } from '../app/session';
 import type { ThemeChoice } from '../app/theme';
-import { CalendarsEditor, ClaudeInstruction, InstallGuide, ProjectsEditor, RepositoryFiles } from './Editors';
+import {
+  AgentsGuide,
+  CalendarsEditor,
+  ClaudeInstruction,
+  InstallGuide,
+  ProjectsEditor,
+  RepositoryFiles,
+  VoiceNoteGuide,
+} from './Editors';
 import { PageHeader, Segmented } from './kit';
 
 const THEMES: readonly { value: ThemeChoice; label: string }[] = [
@@ -78,6 +86,16 @@ export function SettingsPage() {
       <section className="settings">
         <h2>Claude</h2>
         <ClaudeInstruction />
+      </section>
+
+      <section className="settings">
+        <h2>Voice notes</h2>
+        <VoiceNoteGuide />
+      </section>
+
+      <section className="settings">
+        <h2>A backlog for your agents</h2>
+        <AgentsGuide />
       </section>
 
       <section className="settings">

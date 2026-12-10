@@ -36,7 +36,8 @@ const withoutIdeas = (value: unknown) => (value === 'idea' ? 'note' : value);
 
 const comment = z.object({
   id: z.string(),
-  author: z.enum(['you', 'claude']).catch('you'),
+  /** `you` is the person. Anything else is the name of the agent that wrote it: `claude`, `dot`, `muse`. */
+  author: z.string().trim().min(1).max(40).catch('you'),
   text: z.string(),
   at: z.string(),
   editedAt: z.string().optional(),

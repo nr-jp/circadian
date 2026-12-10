@@ -8,7 +8,14 @@ import { LocalStore } from '../data/localStore';
 import { messageOf } from '../data/store';
 import { today as todayDate, weekdayOf } from '../domain/dates';
 import { Arc, Loader, Lockup } from './Arc';
-import { CalendarsEditor, ClaudeInstruction, InstallGuide, ProjectsEditor, RepositoryFiles } from './Editors';
+import {
+  AgentsGuide,
+  CalendarsEditor,
+  ClaudeInstruction,
+  ProjectsEditor,
+  RepositoryFiles,
+  VoiceNoteGuide,
+} from './Editors';
 
 const STEPS = [
   'Connect GitHub',
@@ -16,7 +23,8 @@ const STEPS = [
   'Connect Claude',
   'Match your Claude Projects',
   'Add calendars',
-  'First voice note',
+  'Voice notes',
+  'A backlog for your agents',
 ] as const;
 
 function Frame({
@@ -223,19 +231,23 @@ export function Setup({
       )}
       {current === 6 && (
         <>
-          <h1>Leave your first voice note</h1>
+          <h1>Leave a voice note</h1>
           <p className="lead">
-            Open Claude, tap the microphone on your keyboard, and start with the word “Circadian”.
+            This is how things get into Circadian. You talk, Claude files it, you say yes.
           </p>
-          <blockquote className="quote">
-            “Circadian, tomorrow chase the SOW. And remind me to book the car in.”
-          </blockquote>
+          <VoiceNoteGuide />
+        </>
+      )}
+      {current === 7 && (
+        <>
+          <h1>A backlog for your agents</h1>
+          <p className="lead">
+            Claude is not the only one that can work from this list. Point your other agents at it too.
+          </p>
+          <AgentsGuide />
           <p className="muted">
-            Claude saves what you said word for word, files each part with a best guess, and it shows up in
-            your Inbox for a yes.
+            Want Circadian on your phone? <a href="#/settings">Settings</a> has the two-tap guide.
           </p>
-          <h2>Put it on your phone</h2>
-          <InstallGuide />
         </>
       )}
 

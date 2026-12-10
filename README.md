@@ -7,6 +7,8 @@ app is where you see and plan it: a week of days, each in its own colour.
   their own private GitHub repository. There is no Circadian server and no Circadian database.
 - **Claude is the intelligence.** Claude reads and writes the same repository through its GitHub connector,
   following `AGENTS.md` in that repository. The app itself contains no AI model.
+- **A backlog for every agent.** The data is plain files, so any agent that can open the repository can take
+  work from it and report back as a signed comment on the task. `AGENTS.md` sets the rules they all follow.
 - **Free to run.** GitHub Pages for the app, a private repository for data, GitHub Actions for calendar sync.
 
 ## What it does
