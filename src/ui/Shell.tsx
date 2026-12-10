@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 import { useApp, useData, useEngine } from '../app/context';
 import { href, navigate, type Route } from '../app/router';
+import { useTokenReminder } from '../app/useTokenReminder';
 import { paths } from '../domain/workspace';
 import { Loader, Lockup } from './Arc';
 import { useTodayIndex } from './kit';
@@ -34,6 +35,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   const { engine } = useApp();
   const { error } = useEngine();
   const day = useTodayIndex();
+  useTokenReminder();
   const { view } = useData([paths.inbox, paths.projects]);
   const waiting = view.inbox.length;
   const projects = view.projects.filter((p) => !p.archived);

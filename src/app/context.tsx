@@ -25,6 +25,8 @@ interface AppValue {
   theme: ThemeChoice;
   setTheme: (choice: ThemeChoice) => void;
   signOut: () => void;
+  /** Swaps in changed connection details, such as a renewed access token, and keeps everything else. */
+  replaceSession: (session: Session) => void;
 }
 
 const AppContext = createContext<AppValue | null>(null);
@@ -35,12 +37,21 @@ interface ProviderProps {
   theme: ThemeChoice;
   setTheme: (choice: ThemeChoice) => void;
   signOut: () => void;
+  replaceSession: (session: Session) => void;
   children: ReactNode;
 }
 
 const REFRESH_MS = 60_000;
 
-export function AppProvider({ session, today, theme, setTheme, signOut, children }: ProviderProps) {
+export function AppProvider({
+  session,
+  today,
+  theme,
+  setTheme,
+  signOut,
+  replaceSession,
+  children,
+}: ProviderProps) {
   const { store, engine } = useMemo(() => {
     const store = storeFor(session);
     return { store, engine: new Engine(store, { queueKey: queueKeyFor(session), storage: localStorage }) };
@@ -64,8 +75,8 @@ export function AppProvider({ session, today, theme, setTheme, signOut, children
   }, [engine]);
 
   const value = useMemo(
-    () => ({ session, store, engine, today, theme, setTheme, signOut }),
-    [session, store, engine, today, theme, setTheme, signOut],
+    () => ({ session, store, engine, today, theme, setTheme, signOut, replaceSession }),
+    [session, store, engine, today, theme, setTheme, signOut, replaceSession],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

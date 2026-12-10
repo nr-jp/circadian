@@ -54,6 +54,11 @@ export function App() {
     navigate({ name: 'week', week: 'current' });
   }, []);
 
+  const replaceSession = useCallback((next: Session) => {
+    saveSession(next);
+    setSession(next);
+  }, []);
+
   if (!session) {
     return (
       <Connect
@@ -74,6 +79,7 @@ export function App() {
       theme={clock.theme}
       setTheme={clock.setTheme}
       signOut={signOut}
+      replaceSession={replaceSession}
     >
       {inSetup ? (
         <Setup

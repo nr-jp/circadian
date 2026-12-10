@@ -101,6 +101,7 @@ const format = (options: Intl.DateTimeFormatOptions) => {
 
 export const formatDayMonth = format({ day: 'numeric', month: 'short' }); // 9 Dec
 export const formatLong = format({ weekday: 'long', day: 'numeric', month: 'long' }); // Wednesday 9 December
+export const formatDate = format({ day: 'numeric', month: 'long', year: 'numeric' }); // 9 December 2026
 export const formatShort = format({ weekday: 'short', day: 'numeric', month: 'short' }); // Wed 9 Dec
 export const weekdayName = (date: ISODate) => WEEKDAY_NAMES[weekdayOf(date)];
 

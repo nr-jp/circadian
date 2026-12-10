@@ -5,8 +5,13 @@
 import { GitHubStore, type GitHubConfig } from '../data/githubStore';
 import { LocalStore } from '../data/localStore';
 import type { DocumentStore } from '../data/store';
+import type { ISODate } from '../domain/dates';
 
-export type Session = { mode: 'demo' } | ({ mode: 'github' } & GitHubConfig);
+export type GitHubSession = { mode: 'github' } & GitHubConfig & {
+    /** The day the access token stops working. Null means it never does; absent means nobody said. */
+    tokenExpires?: ISODate | null;
+  };
+export type Session = { mode: 'demo' } | GitHubSession;
 
 const SESSION_KEY = 'circadian.session';
 const SETUP_KEY = 'circadian.setup';

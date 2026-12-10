@@ -1,13 +1,15 @@
-/** First-time setup in six steps. It can be run again from Settings at any time. */
+/** First-time setup in seven steps. It can be run again from Settings at any time. */
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useApp } from '../app/context';
 import { DEMO_KEY, parseRepository, repositoryName, type Session } from '../app/session';
+import { defaultExpiry, newTokenUrl, REMIND_DAYS, TOKEN_NAME } from '../app/token';
 import { seedDemo } from '../data/demo';
 import { GitHubStore } from '../data/githubStore';
 import { LocalStore } from '../data/localStore';
 import { messageOf } from '../data/store';
 import { today as todayDate, weekdayOf } from '../domain/dates';
 import { Arc, Loader, Lockup } from './Arc';
+import { ExpiryField, readExpiry, type Expiry } from './TokenForm';
 import {
   AgentsGuide,
   CalendarsEditor,
@@ -82,12 +84,17 @@ export function Connect({ onSession }: { onSession: (session: Session, setupDone
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const day = weekdayOf(todayDate());
+  const today = todayDate();
+  const day = weekdayOf(today);
+  // The link below asks GitHub for a year, so that is the date offered until the person says otherwise.
+  const [expiry, setExpiry] = useState<Expiry>({ date: defaultExpiry(today), never: false });
 
   const connect = async (event: FormEvent) => {
     event.preventDefault();
     const parsed = parseRepository(repository);
     if (!parsed) return setError('Write the repository as owner/name, for example nick/circadian-data.');
+    const expires = readExpiry(expiry, today);
+    if ('error' in expires) return setError(expires.error);
     setBusy(true);
     setError(null);
     try {
@@ -99,9 +106,17 @@ export function Connect({ onSession }: { onSession: (session: Session, setupDone
         );
       if (!info.canWrite)
         throw new Error(
-          'The access token can read that repository but not write to it. It needs “Contents: read and write”.',
+          'The access token can read that repository but not write to it. On GitHub, open the token, find Contents under Permissions and change its Access to Read and write.',
         );
-      onSession({ mode: 'github', ...config, branch: info.defaultBranch || 'main' }, false);
+      onSession(
+        {
+          mode: 'github',
+          ...config,
+          branch: info.defaultBranch || 'main',
+          tokenExpires: expires.value,
+        },
+        false,
+      );
     } catch (reason) {
       setError(messageOf(reason));
     } finally {
@@ -136,11 +151,38 @@ export function Connect({ onSession }: { onSession: (session: Session, setupDone
           called circadian-data. Leave it empty.
         </li>
         <li>
-          <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">
-            Create a fine-grained access token
-          </a>{' '}
-          that can reach <em>only that repository</em>, with <strong>Contents: read and write</strong>. Add{' '}
-          <strong>Workflows: read and write</strong> if you want calendars.
+          <a href={newTokenUrl()} target="_blank" rel="noreferrer">
+            Create an access token
+          </a>
+          . The link fills in the name, a one-year expiry and the permissions. On GitHub you do two things:
+          <ul className="sub-steps">
+            <li>
+              Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong> and
+              pick circadian-data.
+            </li>
+            <li>
+              Click <strong>Generate token</strong> and copy it. GitHub shows it only once.
+            </li>
+          </ul>
+          <details className="by-hand">
+            <summary>What the link fills in, if you set it up by hand</summary>
+            <ul className="sub-steps">
+              <li>
+                <strong>Token name:</strong> {TOKEN_NAME}. It is only a label for you, so any name works.
+              </li>
+              <li>
+                <strong>Expiration:</strong> choose <strong>Custom</strong> and pick a date one year from
+                today. Circadian adds a task to your week {REMIND_DAYS} days before, so it does not run out on
+                you. “No expiration” also works, but GitHub advises against it.
+              </li>
+              <li>
+                <strong>Permissions:</strong> click <strong>Add permissions</strong> and tick{' '}
+                <strong>Contents</strong>. It then appears in a list with an <strong>Access</strong> menu set
+                to Read-only. Change that to <strong>Read and write</strong>. Do the same with{' '}
+                <strong>Workflows</strong> if you want calendars.
+              </li>
+            </ul>
+          </details>
         </li>
         <li>Paste both here. The token stays in this browser and is sent only to GitHub.</li>
       </ol>
@@ -169,6 +211,7 @@ export function Connect({ onSession }: { onSession: (session: Session, setupDone
             required
           />
         </label>
+        <ExpiryField value={expiry} today={today} onChange={setExpiry} />
         {error && (
           <p className="form-error" role="alert">
             {error}

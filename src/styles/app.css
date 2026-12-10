@@ -1099,13 +1099,13 @@ a.row-title:hover {
   gap: 10px;
   counter-reset: step;
 }
-.steps-list li {
+.steps-list > li {
   display: block;
   position: relative;
   padding-left: 36px;
   counter-increment: step;
 }
-.steps-list li::before {
+.steps-list > li::before {
   content: counter(step);
   position: absolute;
   left: 0;
@@ -1966,4 +1966,49 @@ button.voice-head:hover {
   .lane-panel {
     transition: none;
   }
+}
+
+/* ---------- access token ---------- */
+.sub-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding-left: 18px;
+  list-style: disc;
+}
+.sub-steps li {
+  display: list-item;
+}
+.by-hand {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.by-hand summary {
+  cursor: pointer;
+  text-decoration: underline;
+}
+.by-hand strong {
+  color: var(--ink);
+}
+.form label.check-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.check-row input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--ink);
+}
+.form-hint {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
 }

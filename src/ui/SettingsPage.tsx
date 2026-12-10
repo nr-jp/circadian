@@ -12,6 +12,7 @@ import {
   VoiceNoteGuide,
 } from './Editors';
 import { PageHeader, Segmented } from './kit';
+import { TokenSettings } from './TokenForm';
 
 const THEMES: readonly { value: ThemeChoice; label: string }[] = [
   { value: 'auto', label: 'Light by day, dark at dusk' },
@@ -73,6 +74,13 @@ export function SettingsPage() {
           )}
         </div>
       </section>
+
+      {!demo && (
+        <section className="settings">
+          <h2>Access token</h2>
+          <TokenSettings />
+        </section>
+      )}
 
       <section className="settings">
         <h2>Claude Projects</h2>

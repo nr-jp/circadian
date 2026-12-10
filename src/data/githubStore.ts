@@ -63,7 +63,11 @@ async function toError(response: Response): Promise<StoreError> {
     );
   switch (response.status) {
     case 401:
-      return new StoreError('auth', 'GitHub did not accept the access token. It may have expired.', 401);
+      return new StoreError(
+        'auth',
+        'GitHub did not accept the access token. It may have expired. Paste a new one in Settings, under Access token.',
+        401,
+      );
     case 403:
       return new StoreError('forbidden', detail || 'The access token is not allowed to do that.', 403);
     case 404:
