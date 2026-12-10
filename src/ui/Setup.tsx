@@ -1,14 +1,16 @@
 /** First-time setup in seven steps. It can be run again from Settings at any time. */
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useApp } from '../app/context';
-import { DEMO_KEY, parseRepository, repositoryName, type Session } from '../app/session';
+import { DEMO_KEY, parseRepository, readConnectionCode, repositoryName, type Session } from '../app/session';
 import { defaultExpiry, newTokenUrl, REMIND_DAYS, TOKEN_NAME } from '../app/token';
 import { seedDemo } from '../data/demo';
-import { GitHubStore } from '../data/githubStore';
+import { GitHubStore, type GitHubConfig } from '../data/githubStore';
 import { LocalStore } from '../data/localStore';
 import { messageOf } from '../data/store';
-import { today as todayDate, weekdayOf } from '../domain/dates';
+import { today as todayDate, weekdayOf, type ISODate } from '../domain/dates';
+import { paths } from '../domain/workspace';
 import { Arc, Loader, Lockup } from './Arc';
+import { NO_AUTOFILL } from './kit';
 import { ExpiryField, readExpiry, type Expiry } from './TokenForm';
 import {
   AgentsGuide,
@@ -84,6 +86,8 @@ export function Connect({ onSession }: { onSession: (session: Session, setupDone
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [codeError, setCodeError] = useState<string | null>(null);
   const today = todayDate();
   const day = weekdayOf(today);
   // The link below asks GitHub for a year, so that is the date offered until the person says otherwise.
@@ -98,27 +102,48 @@ export function Connect({ onSession }: { onSession: (session: Session, setupDone
     setBusy(true);
     setError(null);
     try {
-      const config = { ...parsed, branch: 'main', token: token.trim() };
-      const info = await new GitHubStore(config).describe();
-      if (!info.private)
-        throw new Error(
-          'That repository is public, so anyone could read your tasks. Make it private on GitHub, then connect again.',
-        );
-      if (!info.canWrite)
-        throw new Error(
-          'The access token can read that repository but not write to it. On GitHub, open the token, find Contents under Permissions and change its Access to Read and write.',
-        );
-      onSession(
-        {
-          mode: 'github',
-          ...config,
-          branch: info.defaultBranch || 'main',
-          tokenExpires: expires.value,
-        },
-        false,
-      );
+      await open({ ...parsed, branch: 'main', token: token.trim() }, expires.value);
     } catch (reason) {
       setError(messageOf(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Checks the repository and token, then starts. A repository that already holds data skips the tour. */
+  const open = async (config: GitHubConfig, tokenExpires: ISODate | null | undefined) => {
+    const info = await new GitHubStore(config).describe();
+    if (!info.private)
+      throw new Error(
+        'That repository is public, so anyone could read your tasks. Make it private on GitHub, then connect again.',
+      );
+    if (!info.canWrite)
+      throw new Error(
+        'The access token can read that repository but not write to it. On GitHub, open the token, find Contents under Permissions and change its Access to Read and write.',
+      );
+    const ready = { ...config, branch: info.defaultBranch || config.branch };
+    const { docs } = await new GitHubStore(ready).read([paths.meta]);
+    const alreadySetUp = docs[paths.meta] != null;
+    onSession(
+      { mode: 'github', ...ready, ...(tokenExpires === undefined ? {} : { tokenExpires }) },
+      alreadySetUp,
+    );
+  };
+
+  const connectWithCode = async (event: FormEvent) => {
+    event.preventDefault();
+    const carried = readConnectionCode(code);
+    if (!carried)
+      return setCodeError(
+        'That is not a connection code. Copy it again from Settings in Circadian on your other device.',
+      );
+    setBusy(true);
+    setCodeError(null);
+    try {
+      const { owner, repo, branch, token: carriedToken, tokenExpires } = carried;
+      await open({ owner, repo, branch, token: carriedToken }, tokenExpires);
+    } catch (reason) {
+      setCodeError(messageOf(reason));
     } finally {
       setBusy(false);
     }
@@ -139,6 +164,33 @@ export function Connect({ onSession }: { onSession: (session: Session, setupDone
         and Claude both work from it.
       </p>
 
+      <form className="form another-device" onSubmit={(event) => void connectWithCode(event)}>
+        <h2>Already use Circadian on another device?</h2>
+        <p>
+          Open Settings there, copy the connection code, and paste it here. Nothing else to set up on this
+          device.
+        </p>
+        <div className="another-device-row">
+          <input
+            type="password"
+            aria-label="Connection code"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            placeholder="Paste the connection code"
+            {...NO_AUTOFILL}
+          />
+          <button type="submit" className="btn btn-primary" disabled={busy || !code.trim()}>
+            Connect
+          </button>
+        </div>
+        {codeError && (
+          <p className="form-error" role="alert">
+            {codeError}
+          </p>
+        )}
+      </form>
+
+      <h2 className="first-time">First time? Three steps.</h2>
       <ol className="steps-list">
         <li>
           <a

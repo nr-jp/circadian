@@ -37,6 +37,47 @@ export function clearSession(): void {
   localStorage.removeItem(SETUP_KEY);
 }
 
+const CODE_PREFIX = 'circadian-';
+
+/**
+ * Everything another device needs to connect, as one line to copy across. There is no server to sign in to,
+ * so this is how a phone picks up the connection made on a computer. It holds the access token, which makes
+ * it as secret as a password.
+ */
+export function connectionCode(session: GitHubSession): string {
+  const { owner, repo, branch, token, tokenExpires } = session;
+  const json = JSON.stringify({ v: 1, owner, repo, branch, token, tokenExpires });
+  const bytes = new TextEncoder().encode(json);
+  const base64 = btoa(String.fromCharCode(...bytes));
+  return CODE_PREFIX + base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Reads a connection code back. Null when the text is not one. */
+export function readConnectionCode(text: string): GitHubSession | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith(CODE_PREFIX)) return null;
+  try {
+    const base64 = trimmed.slice(CODE_PREFIX.length).replace(/-/g, '+').replace(/_/g, '/');
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const data = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+    const text = (key: string) => (typeof data[key] === 'string' ? (data[key] as string).trim() : '');
+    const [owner, repo, token] = [text('owner'), text('repo'), text('token')];
+    if (data.v !== 1 || !owner || !repo || !token) return null;
+    const expires = data.tokenExpires;
+    const dated = typeof expires === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(expires);
+    return {
+      mode: 'github',
+      owner,
+      repo,
+      branch: text('branch') || 'main',
+      token,
+      ...(dated ? { tokenExpires: expires } : expires === null ? { tokenExpires: null } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Which setup step to resume at, or 'done'. */
 export function loadSetupStep(): number | 'done' {
   const saved = localStorage.getItem(SETUP_KEY);

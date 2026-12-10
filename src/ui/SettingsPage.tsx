@@ -1,6 +1,6 @@
 import { useApp, useEngine } from '../app/context';
 import { href } from '../app/router';
-import { DEMO_KEY, repositoryName } from '../app/session';
+import { connectionCode, DEMO_KEY, repositoryName } from '../app/session';
 import type { ThemeChoice } from '../app/theme';
 import {
   AgentsGuide,
@@ -11,7 +11,7 @@ import {
   RepositoryFiles,
   VoiceNoteGuide,
 } from './Editors';
-import { PageHeader, Segmented } from './kit';
+import { CopyButton, PageHeader, Segmented } from './kit';
 import { TokenSettings } from './TokenForm';
 
 const THEMES: readonly { value: ThemeChoice; label: string }[] = [
@@ -74,6 +74,24 @@ export function SettingsPage() {
           )}
         </div>
       </section>
+
+      {session.mode === 'github' && (
+        <section className="settings">
+          <h2>Use Circadian on another device</h2>
+          <p>
+            Your phone or another computer needs the same connection. Copy the code here, open Circadian on
+            the other device, and paste it on the first screen. That is the whole setup there.
+          </p>
+          <p className="muted">
+            The code contains your access token, so treat it like a password and paste it only into Circadian.
+            With a Mac and an iPhone on the same Apple account, you can usually copy here and paste straight
+            on the phone.
+          </p>
+          <div className="actions">
+            <CopyButton text={connectionCode(session)} label="Copy connection code" />
+          </div>
+        </section>
+      )}
 
       {!demo && (
         <section className="settings">

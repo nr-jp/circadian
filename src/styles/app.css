@@ -2012,3 +2012,33 @@ button.voice-head:hover {
   line-height: 1.4;
   color: var(--muted);
 }
+
+/* ---------- connecting another device ---------- */
+.another-device {
+  gap: 10px;
+  margin: 8px 0 4px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.another-device h2,
+.first-time {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.another-device p {
+  font-size: 15px;
+  line-height: 1.45;
+}
+.another-device-row {
+  display: flex;
+  gap: 8px;
+}
+.another-device-row input {
+  flex: 1;
+  min-width: 0;
+}
+.first-time {
+  margin-top: 12px;
+}
