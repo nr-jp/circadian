@@ -2,7 +2,7 @@
 import { today, weekDays, weekdayOf, type ISODate, type WeekId, type Weekday } from './dates';
 import { bucket } from './commands';
 import { nextOccurrence, shortLabel } from './recurrence';
-import type { CalendarEvent, Recurring, Task } from './schema';
+import type { CalendarEvent, ClaudeLink, Comment, Entry, InboxItem, Recurring, Task } from './schema';
 import type { Workspace } from './workspace';
 
 export interface DayView {
@@ -104,4 +104,30 @@ export function wrapUpPlan(ws: Workspace, week: WeekId): WrapUpPlan {
 
 export function projectName(ws: Workspace, id: string | null): string | null {
   return id ? (ws.projects.find((p) => p.id === id)?.name ?? null) : null;
+}
+
+/** One thing that came out of a voice note. */
+export type Outcome =
+  | { kind: 'pending'; item: InboxItem }
+  | { kind: 'task'; week: WeekId; task: Task }
+  | { kind: 'entry'; entry: Entry }
+  | { kind: 'comment'; week: WeekId; task: Task; comment: Comment }
+  | { kind: 'link'; link: ClaudeLink };
+
+/** Where a voice note ended up: what is still waiting in the inbox and everything already filed. */
+export function captureOutcomes(ws: Workspace, captureId: string, weeks: WeekId[]): Outcome[] {
+  const outcomes: Outcome[] = ws.inbox
+    .filter((item) => item.captureId === captureId)
+    .map((item) => ({ kind: 'pending', item }));
+  for (const week of weeks) {
+    for (const task of ws.week(week).tasks) {
+      if (task.captureId === captureId) outcomes.push({ kind: 'task', week, task });
+      for (const comment of task.comments) {
+        if (comment.captureId === captureId) outcomes.push({ kind: 'comment', week, task, comment });
+      }
+    }
+  }
+  for (const entry of ws.entries) if (entry.captureId === captureId) outcomes.push({ kind: 'entry', entry });
+  for (const link of ws.links) if (link.captureId === captureId) outcomes.push({ kind: 'link', link });
+  return outcomes;
 }

@@ -10,6 +10,7 @@ import { addDays, diffDays, weekDays, type ISODate, type WeekId } from './dates'
 import { occurrencesBetween } from './recurrence';
 import type {
   CalendarConfig,
+  ClaudeLink,
   Comment,
   EntryType,
   Recurring,
@@ -36,6 +37,8 @@ export type Command =
   | { type: 'task.status'; week: WeekId; id: string; status: TaskStatus; at: string }
   | { type: 'task.move'; from: WeekId; to: WeekId; id: string; day: ISODate | null; before?: string | null }
   | { type: 'task.comment'; week: WeekId; id: string; comment: Comment }
+  | { type: 'task.commentEdit'; week: WeekId; id: string; commentId: string; text: string; at: string }
+  | { type: 'task.commentDelete'; week: WeekId; id: string; commentId: string }
   | {
       type: 'task.repeat';
       week: WeekId;
@@ -60,6 +63,9 @@ export type Command =
   | { type: 'inbox.dismiss'; id: string }
   | { type: 'project.save'; id: string; name: string }
   | { type: 'project.archive'; id: string; archived: boolean }
+  | { type: 'project.link'; id: string; claudeUrl: string | null }
+  | { type: 'link.add'; link: ClaudeLink }
+  | { type: 'link.remove'; id: string }
   | { type: 'calendars.save'; calendars: CalendarConfig[] };
 
 export type WrapUpMode = 'unsorted' | 'sameDays';
@@ -82,6 +88,8 @@ export function pathsFor(command: Command): string[] {
     case 'task.edit':
     case 'task.status':
     case 'task.comment':
+    case 'task.commentEdit':
+    case 'task.commentDelete':
       return [paths.week(command.week)];
     case 'task.move':
       return [...new Set([paths.week(command.from), paths.week(command.to)])];
@@ -96,7 +104,11 @@ export function pathsFor(command: Command): string[] {
       return [paths.inbox];
     case 'project.save':
     case 'project.archive':
+    case 'project.link':
       return [paths.projects];
+    case 'link.add':
+    case 'link.remove':
+      return [paths.links];
     case 'calendars.save':
       return [paths.calendars];
   }
@@ -232,6 +244,26 @@ export function apply(ws: Workspace, command: Command): void {
       ws.saveWeek(doc);
       return;
     }
+    case 'task.commentEdit': {
+      const doc = ws.week(command.week);
+      const found = doc.tasks
+        .find((t) => t.id === command.id)
+        ?.comments.find((c) => c.id === command.commentId);
+      const text = command.text.trim();
+      if (!found || !text || found.text === text) return;
+      found.text = text;
+      found.editedAt = command.at;
+      ws.saveWeek(doc);
+      return;
+    }
+    case 'task.commentDelete': {
+      const doc = ws.week(command.week);
+      const task = doc.tasks.find((t) => t.id === command.id);
+      if (!task?.comments.some((c) => c.id === command.commentId)) return;
+      task.comments = task.comments.filter((c) => c.id !== command.commentId);
+      ws.saveWeek(doc);
+      return;
+    }
     case 'task.repeat': {
       const doc = ws.week(command.week);
       const task = doc.tasks.find((t) => t.id === command.id);
@@ -352,6 +384,27 @@ export function apply(ws: Workspace, command: Command): void {
       ws.saveProjects(projects);
       return;
     }
+    case 'project.link': {
+      const projects = ws.projects;
+      const project = projects.find((p) => p.id === command.id);
+      if (!project) return;
+      if (command.claudeUrl) project.claudeUrl = command.claudeUrl;
+      else delete project.claudeUrl;
+      ws.saveProjects(projects);
+      return;
+    }
+    case 'link.add': {
+      const links = ws.links;
+      if (links.some((l) => l.id === command.link.id || l.url === command.link.url)) return;
+      ws.saveLinks([...links, command.link]);
+      return;
+    }
+    case 'link.remove': {
+      const links = ws.links;
+      if (!links.some((l) => l.id === command.id)) return;
+      ws.saveLinks(links.filter((l) => l.id !== command.id));
+      return;
+    }
     case 'calendars.save': {
       ws.saveCalendars(command.calendars);
       return;
@@ -380,6 +433,10 @@ export function describe(command: Command): string {
       return command.from === command.to ? 'Move task' : `Move task to ${command.to}`;
     case 'task.comment':
       return 'Comment on task';
+    case 'task.commentEdit':
+      return 'Edit comment';
+    case 'task.commentDelete':
+      return 'Delete comment';
     case 'task.repeat':
       return command.rule ? 'Set task to repeat' : 'Stop task repeating';
     case 'week.materialize':
@@ -394,6 +451,12 @@ export function describe(command: Command): string {
       return `Save Claude Project: ${command.name}`;
     case 'project.archive':
       return command.archived ? 'Archive Claude Project' : 'Restore Claude Project';
+    case 'project.link':
+      return 'Link Claude Project';
+    case 'link.add':
+      return `Add link: ${command.link.title}`;
+    case 'link.remove':
+      return 'Remove link';
     case 'calendars.save':
       return 'Update calendars';
   }

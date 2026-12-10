@@ -65,7 +65,8 @@ config/calendars.json          private calendar links
 weeks/2026-W50.json            one file per ISO week: its tasks, by day or Unsorted
 recurring.json                 repeat rules
 inbox.json                     items Claude filed, waiting for a yes
-entries.json                   ideas, notes, decisions, references
+entries.json                   notes, decisions, references
+links.json                     conversations and artifacts in Claude, per Claude Project
 captures/2026-12.json          voice notes word for word, one file per month
 calendar/events.json           written hourly by the calendar job
 AGENTS.md                      the contract Claude follows

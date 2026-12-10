@@ -20,7 +20,7 @@ import type { RepeatRule, Task } from '../domain/schema';
 import { findTask, recurringFor } from '../domain/selectors';
 import { paths } from '../domain/workspace';
 import { Arc } from './Arc';
-import { Chip, Segmented } from './kit';
+import { Chip, NO_AUTOFILL, ProjectSelect, Segmented } from './kit';
 
 export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
   const { today } = useApp();
@@ -79,24 +79,12 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
         <Title task={task} onSave={(title) => dispatch({ type: 'task.edit', week, id: task.id, title })} />
 
         <div className="chips">
-          <label className="chip chip-select">
-            <span className="sr-only">Claude Project</span>
-            <select
-              value={task.projectId ?? ''}
-              onChange={(event) =>
-                dispatch({ type: 'task.edit', week, id: task.id, projectId: event.target.value || null })
-              }
-            >
-              <option value="">No Claude Project</option>
-              {view.projects
-                .filter((p) => !p.archived || p.id === task.projectId)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    Claude Project: {p.name}
-                  </option>
-                ))}
-            </select>
-          </label>
+          <ProjectSelect
+            value={task.projectId}
+            projects={view.projects}
+            prefix="Claude Project: "
+            onChange={(projectId) => dispatch({ type: 'task.edit', week, id: task.id, projectId })}
+          />
           {task.moves >= 2 && <Chip>Moved {task.moves} times</Chip>}
           {task.createdAt && <Chip>Created {formatStamp(task.createdAt)}</Chip>}
         </div>
@@ -110,6 +98,8 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
             </a>
           </section>
         )}
+
+        <Comments task={task} week={week} />
 
         <section className="card">
           <h2>Move</h2>
@@ -147,24 +137,6 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
               })
             }
           />
-        </section>
-
-        <section className="comments">
-          <h2>Comments</h2>
-          {task.comments.length === 0 && (
-            <p className="muted small">
-              Nothing yet. You can also tell Claude: “Circadian, comment on {task.title}: …”.
-            </p>
-          )}
-          {task.comments.map((c) => (
-            <article key={c.id}>
-              <p className="muted small">
-                {c.author === 'claude' ? 'Claude' : 'You'}, {formatStamp(c.at)}
-              </p>
-              <p className="comment-text">{c.text}</p>
-            </article>
-          ))}
-          <CommentForm onAdd={(text) => comment(dispatch, week, task.id, text)} />
         </section>
 
         <div className="actions panel-actions">
@@ -225,6 +197,106 @@ function Title({ task, onSave }: { task: Task; onSave: (title: string) => void }
   );
 }
 
+function Comments({ task, week }: { task: Task; week: WeekId }) {
+  const dispatch = useDispatch();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (editing && draft.trim()) {
+      dispatch({
+        type: 'task.commentEdit',
+        week,
+        id: task.id,
+        commentId: editing,
+        text: draft,
+        at: new Date().toISOString(),
+      });
+    }
+    setEditing(null);
+  };
+
+  return (
+    <section className="comments">
+      <h2>Comments</h2>
+      <CommentForm onAdd={(text) => comment(dispatch, week, task.id, text)} />
+      {task.comments.length === 0 && (
+        <p className="muted small">
+          Nothing yet. You can also tell Claude: “Circadian, comment on {task.title}: …”.
+        </p>
+      )}
+      {[...task.comments].reverse().map((c) => (
+        <article key={c.id}>
+          <p className="muted small">
+            {c.author === 'claude' ? 'Claude' : 'You'}, {formatStamp(c.at)}
+            {c.editedAt ? ', edited' : ''}
+          </p>
+          {editing === c.id ? (
+            <form className="comment-form" onSubmit={save}>
+              <textarea
+                aria-label="Edit comment"
+                rows={3}
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                autoFocus
+                {...NO_AUTOFILL}
+              />
+              <div className="actions">
+                <button type="submit" className="btn btn-sm btn-primary" disabled={!draft.trim()}>
+                  Save
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => setEditing(null)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <p className="comment-text">{c.text}</p>
+              {deleting === c.id ? (
+                <p className="comment-actions small">
+                  Delete this comment?
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() =>
+                      dispatch({ type: 'task.commentDelete', week, id: task.id, commentId: c.id })
+                    }
+                  >
+                    Yes, delete
+                  </button>
+                  <button type="button" className="link" onClick={() => setDeleting(null)}>
+                    Keep it
+                  </button>
+                </p>
+              ) : (
+                <p className="comment-actions small">
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      setDraft(c.text);
+                      setEditing(c.id);
+                      setDeleting(null);
+                    }}
+                  >
+                    Edit
+                  </button>
+                  <button type="button" className="link" onClick={() => setDeleting(c.id)}>
+                    Delete
+                  </button>
+                </p>
+              )}
+            </>
+          )}
+        </article>
+      ))}
+    </section>
+  );
+}
+
 function CommentForm({ onAdd }: { onAdd: (text: string) => void }) {
   const [text, setText] = useState('');
   const submit = (event: FormEvent) => {
@@ -234,17 +306,22 @@ function CommentForm({ onAdd }: { onAdd: (text: string) => void }) {
   };
   return (
     <form className="comment-form" onSubmit={submit}>
-      <label htmlFor="new-comment">Add a comment</label>
+      <label htmlFor="new-comment" className="sr-only">
+        Add a comment
+      </label>
       <textarea
         id="new-comment"
-        rows={3}
+        rows={2}
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder="Type, or dictate with the keyboard mic"
+        placeholder="Add a comment. Type, or dictate with the keyboard mic."
+        {...NO_AUTOFILL}
       />
-      <button type="submit" className="btn" disabled={!text.trim()}>
-        Add comment
-      </button>
+      {text.trim() && (
+        <button type="submit" className="btn btn-sm btn-primary">
+          Add comment
+        </button>
+      )}
     </form>
   );
 }

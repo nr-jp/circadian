@@ -5,8 +5,8 @@ import { repositoryName } from '../app/session';
 import { formatStamp } from '../domain/dates';
 import { newId, slugify } from '../domain/ids';
 import { paths } from '../domain/workspace';
-import { calendarSyncFiles, claudeInstruction, WORKFLOW_PATH } from '../data/template';
-import { Arc } from './Arc';
+import { calendarSyncFiles, claudeInstruction, starterFiles, WORKFLOW_PATH } from '../data/template';
+import { Arc, Loader } from './Arc';
 import { CopyButton, useTodayIndex } from './kit';
 
 export function ProjectsEditor() {
@@ -238,6 +238,58 @@ export function InstallGuide() {
           </li>
         </ol>
       </section>
+    </div>
+  );
+}
+
+/** Writes the starting files into the data repository, and keeps Claude's instructions up to date. */
+export function RepositoryFiles({ quietWhenReady = false }: { quietWhenReady?: boolean }) {
+  const { session } = useApp();
+  const dispatch = useDispatch();
+  const day = useTodayIndex();
+  const { view, ready, error, retry } = useData([paths.meta, 'AGENTS.md', 'README.md']);
+  const { pending } = useEngine();
+  if (session.mode === 'demo') return null;
+  const files = starterFiles(repositoryName(session));
+  const upToDate =
+    Boolean(view.meta) && Object.entries(files).every(([path, text]) => view.text(path) === text);
+  const write = () => dispatch({ type: 'setup.init', at: new Date().toISOString(), files });
+
+  if (error && !ready) {
+    return (
+      <p className="form-error" role="alert">
+        {error}{' '}
+        <button type="button" className="link" onClick={retry}>
+          Try again
+        </button>
+      </p>
+    );
+  }
+  if (!ready || pending > 0) {
+    return quietWhenReady ? null : (
+      <p className="status-line">
+        <Loader size={22} day={day} label="Working" />{' '}
+        {ready ? 'Writing to your repository…' : 'Looking at your repository…'}
+      </p>
+    );
+  }
+  if (upToDate) {
+    return quietWhenReady ? null : (
+      <p className="status-line">
+        <Arc size={22} day={day} /> <strong>Your repository is ready.</strong>
+      </p>
+    );
+  }
+  return (
+    <div className="status-line">
+      <p>
+        {view.meta
+          ? 'The instructions Claude follows in your repository are out of date. Update them so Claude files things the current way.'
+          : 'Nothing has been written yet.'}
+      </p>
+      <button type="button" className="btn btn-primary" onClick={write}>
+        {view.meta ? 'Update the instructions' : 'Set up my repository'}
+      </button>
     </div>
   );
 }

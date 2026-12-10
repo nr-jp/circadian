@@ -25,14 +25,23 @@ function lenientArray<T extends z.ZodType>(item: T) {
     );
 }
 
-export const entryTypes = ['task', 'idea', 'note', 'decision', 'reference'] as const;
+export const entryTypes = ['task', 'note', 'decision', 'reference'] as const;
 export type EntryType = (typeof entryTypes)[number];
+
+/** Only https links are ever kept, so nothing stored in a repository can turn into a script link. */
+const link = z.string().refine((value) => /^https:\/\/\S+$/i.test(value), 'Expected an https link');
+const optionalLink = link.optional().catch(undefined);
+/** "Idea" was dropped as a type. Anything filed as one is read as a note. */
+const withoutIdeas = (value: unknown) => (value === 'idea' ? 'note' : value);
 
 const comment = z.object({
   id: z.string(),
   author: z.enum(['you', 'claude']).catch('you'),
   text: z.string(),
   at: z.string(),
+  editedAt: z.string().optional(),
+  /** The voice note that led to this comment, when Claude wrote it. */
+  captureId: z.string().optional(),
 });
 export type Comment = z.output<typeof comment>;
 
@@ -98,12 +107,14 @@ const project = z.object({
   /** Matches the name of the person's project in Claude. */
   name: z.string().min(1),
   archived: z.boolean().optional(),
+  /** Link to the project of the same name in Claude. */
+  claudeUrl: optionalLink,
 });
 export type Project = z.output<typeof project>;
 
 const entry = z.object({
   id: z.string().min(1),
-  type: z.enum(['idea', 'note', 'decision', 'reference']),
+  type: z.preprocess(withoutIdeas, z.enum(['note', 'decision', 'reference'])),
   text: z.string(),
   projectId: z.string().nullable().catch(null),
   createdAt: z.string().catch(''),
@@ -113,7 +124,7 @@ export type Entry = z.output<typeof entry>;
 
 const inboxItem = z.object({
   id: z.string().min(1),
-  type: z.enum(entryTypes).catch('task'),
+  type: z.preprocess(withoutIdeas, z.enum(entryTypes).catch('task')),
   text: z.string(),
   /** Claude's best guess. The person confirms or changes it. */
   projectId: z.string().nullable().catch(null),
@@ -129,6 +140,8 @@ const capture = z.object({
   /** The voice note, word for word. */
   text: z.string(),
   source: z.enum(['claude', 'app']).catch('claude'),
+  /** The Claude conversation it was said in, when Claude could tell. */
+  conversationUrl: optionalLink,
 });
 export type Capture = z.output<typeof capture>;
 
@@ -168,4 +181,17 @@ export const recurringDoc = lenientArray(recurring);
 export const inboxDoc = lenientArray(inboxItem);
 export const entriesDoc = lenientArray(entry);
 export const capturesDoc = lenientArray(capture);
+
+const claudeLink = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['conversation', 'artifact']).catch('conversation'),
+  title: z.string(),
+  url: link,
+  projectId: z.string().nullable().catch(null),
+  createdAt: z.string().catch(''),
+  captureId: z.string().optional(),
+});
+/** A conversation or artifact in Claude that belongs to a Claude Project. */
+export type ClaudeLink = z.output<typeof claudeLink>;
+export const linksDoc = lenientArray(claudeLink);
 export const calendarsDoc = lenientArray(calendarConfig);

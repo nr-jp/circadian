@@ -72,56 +72,51 @@ export function Dialog({
         if (event.target === ref.current) onClose();
       }}
     >
-      <div className="dialog-body">{children}</div>
+      <div className="dialog-body">
+        <button type="button" className="dialog-close" aria-label="Close" onClick={onClose}>
+          <span aria-hidden="true">×</span>
+        </button>
+        {children}
+      </div>
     </dialog>
   );
 }
 
-/** A button that opens a small list of actions. Closes on choice, outside click or Escape. */
-export function Menu({
-  label,
-  children,
-  align = 'end',
+/** Stops password managers from offering to fill ordinary text fields. */
+export const NO_AUTOFILL = {
+  autoComplete: 'off',
+  'data-1p-ignore': true,
+  'data-lpignore': 'true',
+  'data-form-type': 'other',
+} as const;
+
+/** The Claude Project as a tag you can click to change. */
+export function ProjectSelect({
+  value,
+  projects,
+  onChange,
+  prefix = '',
 }: {
-  label: string;
-  children: (close: () => void) => ReactNode;
-  align?: 'start' | 'end';
+  value: string | null;
+  projects: { id: string; name: string; archived?: boolean }[];
+  onChange: (projectId: string | null) => void;
+  prefix?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [open]);
   return (
-    <div className="menu" ref={ref}>
-      <button
-        type="button"
-        className="btn btn-icon"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={label}
-        onClick={() => setOpen(!open)}
-      >
-        <span aria-hidden="true" className="dots" />
-      </button>
-      {open && (
-        <div className={`menu-list menu-${align}`} role="menu">
-          {children(() => setOpen(false))}
-        </div>
-      )}
-    </div>
+    <label className={`chip chip-select ${value ? '' : 'chip-empty'}`}>
+      <span className="sr-only">Claude Project</span>
+      <select value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}>
+        <option value="">No Claude Project</option>
+        {projects
+          .filter((project) => !project.archived || project.id === value)
+          .map((project) => (
+            <option key={project.id} value={project.id}>
+              {prefix}
+              {project.name}
+            </option>
+          ))}
+      </select>
+    </label>
   );
 }
 

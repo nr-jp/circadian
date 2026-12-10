@@ -12,11 +12,13 @@ import {
   entriesDoc,
   eventsDoc,
   inboxDoc,
+  linksDoc,
   metaDoc,
   projectsDoc,
   recurringDoc,
   weekDoc,
   type CalendarConfig,
+  type ClaudeLink,
   type Capture,
   type Entry,
   type EventsDoc,
@@ -37,6 +39,7 @@ export const paths = {
   recurring: 'recurring.json',
   inbox: 'inbox.json',
   entries: 'entries.json',
+  links: 'links.json',
   events: 'calendar/events.json',
   week: (week: WeekId) => `weeks/${week}.json`,
   /** Voice notes, word for word, one file per month (`2026-12`). */
@@ -137,6 +140,13 @@ export class Workspace {
   }
   saveEntries(entries: Entry[]): void {
     this.write(paths.entries, entries);
+  }
+
+  get links(): ClaudeLink[] {
+    return this.read(paths.links, linksDoc, () => []);
+  }
+  saveLinks(links: ClaudeLink[]): void {
+    this.write(paths.links, links);
   }
 
   get events(): EventsDoc {

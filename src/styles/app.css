@@ -402,54 +402,6 @@ textarea {
 }
 
 /* ---------- menu and dialog ---------- */
-.menu {
-  position: relative;
-  flex: none;
-}
-.menu-list {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 4px);
-  min-width: 210px;
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--ground);
-  box-shadow: var(--shadow);
-}
-.menu-end {
-  right: 0;
-}
-.menu-start {
-  left: 0;
-}
-.menu-list > button,
-.menu-list > a,
-.menu-date {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: var(--tap);
-  padding: 0 12px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  font-size: 14px;
-  text-align: left;
-  text-decoration: none;
-}
-.menu-list > button:hover,
-.menu-list > a:hover {
-  background: var(--panel);
-}
-.menu-date input {
-  min-height: 32px;
-  padding: 2px 8px;
-  font-size: 13px;
-}
 .dialog {
   width: min(680px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
@@ -1407,7 +1359,7 @@ a.row-title:hover {
   .task-row .row-meta .chip {
     padding: 3px 8px;
   }
-  .task-row .menu {
+  .task-row .legacy-menu {
     grid-column: 4;
     grid-row: 1 / span 2;
     align-self: center;
@@ -1483,4 +1435,142 @@ a.row-title:hover {
     margin-left: 0;
     flex-basis: 100%;
   }
+}
+
+/* ---------- later additions ---------- */
+.dialog-body {
+  position: relative;
+}
+.dialog-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 28px;
+  line-height: 1;
+}
+.dialog-close:hover {
+  background: var(--panel);
+}
+.dialog h1 {
+  padding-right: 44px;
+}
+.dh-click {
+  cursor: pointer;
+}
+.row-more {
+  flex: none;
+}
+.row-comments {
+  display: inline;
+}
+.chip-select {
+  padding: 0;
+}
+.chip-select select {
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 180px;
+  text-overflow: ellipsis;
+}
+.chip-select:hover {
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.add:focus-within {
+  background: var(--tint, var(--panel));
+  box-shadow: inset 4px 0 0 var(--day, var(--ink));
+}
+.add-link input:first-child {
+  flex: 0 1 220px;
+}
+.comment-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 6px;
+  color: var(--muted);
+}
+.comment-form {
+  align-self: stretch;
+}
+.voice {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: clip;
+  background: var(--ground);
+}
+.voice-head {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px 18px;
+  border: 0;
+  background: var(--panel);
+  font-size: 15px;
+  text-align: left;
+}
+button.voice-head {
+  cursor: pointer;
+}
+button.voice-head:hover {
+  background: var(--line);
+}
+.voice:not(.voice-open) .voice-head {
+  background: var(--ground);
+}
+.voice-body {
+  display: flex;
+  flex-direction: column;
+}
+.voice .inbox-item {
+  padding: 14px 18px;
+}
+.voice .inbox-item:first-child {
+  border-top: 0;
+}
+.voice-filed {
+  border-top: 1px solid var(--line);
+}
+.voice-filed h3 {
+  padding: 12px 18px 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.outcomes .row {
+  min-height: 44px;
+}
+.outcomes .row:first-child {
+  border-top: 0;
+}
+.voice-body > .outcomes .row:first-child {
+  border-top: 0;
+}
+@media (max-width: 760px) {
+  .task-row .row-more {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  .outcomes .row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+}
+.comments {
+  flex: none;
+}
+.panel-actions {
+  margin-top: auto;
+}
+.chip-select select {
+  field-sizing: content;
 }

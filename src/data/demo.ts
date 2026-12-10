@@ -55,6 +55,7 @@ export async function seedDemo(store: DocumentStore, today: ISODate): Promise<vo
     id: sow,
     comment: {
       id: 'demo-c2',
+      captureId: 'demo-capture',
       author: 'claude',
       text: 'Moved to today from your voice note. This is the third move.',
       at,
@@ -114,7 +115,7 @@ export async function seedDemo(store: DocumentStore, today: ISODate): Promise<vo
     },
     {
       id: 'demo-i3',
-      type: 'idea',
+      type: 'note',
       text: 'Let people skip the tour',
       projectId: 'bloom',
       day: null,
@@ -132,7 +133,7 @@ export async function seedDemo(store: DocumentStore, today: ISODate): Promise<vo
     },
     {
       id: 'demo-e2',
-      type: 'idea',
+      type: 'note',
       text: 'A weekly review that writes itself from the capture log.',
       projectId: 'startup',
       createdAt: at,

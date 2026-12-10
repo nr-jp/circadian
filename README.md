@@ -16,7 +16,9 @@ app is where you see and plan it: a week of days, each in its own colour.
   arrive on their own days.
 - **Recurring tasks**: every N days, weeks, months or years, with an end date or count.
 - **Inbox**: Claude's best guess for each thing you said. Confirm it, or put it in the right Claude Project.
-- **Claude Projects**: pages named to match your projects in Claude, which Claude reads as context.
+- **Claude Projects**: pages named to match your projects in Claude, which Claude reads as context, with
+  links back to the project's conversations and artifacts.
+- **Capture log**: every voice note word for word. Open one to see where each part of it ended up.
 - **Calendars**: Outlook and Google events inside each day, one way, from private ICS links.
 - Works offline, installs to a phone's Home Screen, light by day and dark at dusk.
 

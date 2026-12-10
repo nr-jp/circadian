@@ -1,16 +1,14 @@
 /** First-time setup in six steps. It can be run again from Settings at any time. */
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useApp, useData, useDispatch, useEngine } from '../app/context';
+import { useApp } from '../app/context';
 import { DEMO_KEY, parseRepository, repositoryName, type Session } from '../app/session';
 import { seedDemo } from '../data/demo';
 import { GitHubStore } from '../data/githubStore';
 import { LocalStore } from '../data/localStore';
 import { messageOf } from '../data/store';
-import { starterFiles } from '../data/template';
 import { today as todayDate, weekdayOf } from '../domain/dates';
-import { paths } from '../domain/workspace';
 import { Arc, Loader, Lockup } from './Arc';
-import { CalendarsEditor, ClaudeInstruction, InstallGuide, ProjectsEditor } from './Editors';
+import { CalendarsEditor, ClaudeInstruction, InstallGuide, ProjectsEditor, RepositoryFiles } from './Editors';
 
 const STEPS = [
   'Connect GitHub',
@@ -262,51 +260,15 @@ export function Setup({
 }
 
 function CreateData() {
-  const { session, today } = useApp();
-  const dispatch = useDispatch();
-  const { view, ready, error, retry } = useData([paths.meta, 'AGENTS.md', 'README.md']);
-  const { pending } = useEngine();
-  const repository = repositoryName(session);
-  const files = starterFiles(repository);
-  const upToDate =
-    Boolean(view.meta) && Object.entries(files).every(([path, text]) => view.text(path) === text);
-  const write = () => dispatch({ type: 'setup.init', at: new Date().toISOString(), files });
-
+  const { session } = useApp();
   return (
     <>
       <h1>Create your data</h1>
       <p className="lead">
-        Circadian adds a few small files to {repository}: an empty task list, and a page of instructions that
-        tells Claude how to file your voice notes.
+        Circadian adds a few small files to {repositoryName(session)}: an empty task list, and a page of
+        instructions that tells Claude how to file your voice notes.
       </p>
-      {error && !ready ? (
-        <p className="form-error" role="alert">
-          {error}{' '}
-          <button type="button" className="link" onClick={retry}>
-            Try again
-          </button>
-        </p>
-      ) : !ready || pending > 0 ? (
-        <p className="status-line">
-          <Loader size={22} day={weekdayOf(today)} label="Working" />{' '}
-          {ready ? 'Writing to your repository…' : 'Looking at your repository…'}
-        </p>
-      ) : upToDate ? (
-        <p className="status-line">
-          <Arc size={22} day={weekdayOf(today)} /> <strong>Your repository is ready.</strong>
-        </p>
-      ) : (
-        <div className="status-line">
-          <p>
-            {view.meta
-              ? 'Found your Circadian data. The instructions for Claude have been improved since they were written.'
-              : 'Nothing has been written yet.'}
-          </p>
-          <button type="button" className="btn btn-primary" onClick={write}>
-            {view.meta ? 'Update the instructions' : 'Set up my repository'}
-          </button>
-        </div>
-      )}
+      <RepositoryFiles />
     </>
   );
 }

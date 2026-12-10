@@ -18,7 +18,7 @@ Do all of this in **one commit** where you can.
 
 1. **Save the note word for word.** Append to `captures/YYYY-MM.json` (the month it was said, in the person's
    time zone). Do not tidy the wording.
-2. **Split it into items.** One note often holds several things: a task, an idea, a decision.
+2. **Split it into items.** One note often holds several things: a task, a note, a decision.
 3. **Add each item to `inbox.json`** with your best guess at its type, Claude Project and day. The person
    confirms or corrects each one in the app. Do not write new items straight into a week file.
 4. **Reply briefly**: what you filed and where you guessed it belongs. No preamble.
@@ -36,8 +36,12 @@ digits. Never reuse an id.
 ### `captures/YYYY-MM.json`: the capture log
 
 ```json
-[{ "id": "c8f3k2m9xq", "at": "2026-12-09T18:02:00-05:00", "text": "Circadian, Thursday chase the SOW. And a baby name idea.", "source": "claude" }]
+[{ "id": "c8f3k2m9xq", "at": "2026-12-09T18:02:00-05:00", "text": "Circadian, Thursday chase the SOW. And a baby name idea.", "source": "claude", "conversationUrl": "https://claude.ai/chat/..." }]
 ```
+
+`conversationUrl` is the link to the conversation the note was said in. Include it only if you can actually
+see that link, for example from a tool that lists the person's chats. Never guess or build one. Leave the
+field out otherwise.
 
 ### `inbox.json`: items waiting for a yes
 
@@ -47,7 +51,7 @@ digits. Never reuse an id.
 ]
 ```
 
-- `type`: `task`, `idea`, `note`, `decision` or `reference`.
+- `type`: `task`, `note`, `decision` or `reference`. There is no "idea" type; file ideas as notes.
 - `text`: short and in the person's own words. Tasks start with a verb.
 - `projectId`: an id from `config/projects.json`, or `null` if you cannot tell. Do not invent projects.
 - `day`: only for tasks, and only if the note names or clearly implies a day. Otherwise `null`. "Thursday"
@@ -56,7 +60,7 @@ digits. Never reuse an id.
 ### `config/projects.json`: the person's Claude Projects
 
 ```json
-[{ "id": "work", "name": "Work" }]
+[{ "id": "work", "name": "Work", "claudeUrl": "https://claude.ai/project/..." }]
 ```
 
 Names match the person's projects in Claude. When you are running inside one of those projects, the items
@@ -71,7 +75,7 @@ with that `projectId` are your context: its open tasks, its entries, and the voi
     {
       "id": "t5h2k9a1bc", "title": "Chase the SOW open questions", "status": "open", "day": "2026-12-09",
       "order": 0, "projectId": "work", "createdAt": "2026-12-02T08:14:00-05:00", "moves": 3,
-      "comments": [{ "id": "m1", "author": "claude", "text": "Moved to Wednesday from your voice note.", "at": "2026-12-08T09:00:00-05:00" }]
+      "comments": [{ "id": "m1", "author": "claude", "text": "Moved to Wednesday from your voice note.", "at": "2026-12-08T09:00:00-05:00", "captureId": "c8f3k2m9xq" }]
     }
   ],
   "generated": []
@@ -84,16 +88,32 @@ with that `projectId` are your context: its open tasks, its entries, and the voi
 - `order` sorts tasks within a day. To add at the end, use one more than the highest in that day.
 - To move a task to a day in another week, remove it from one file and add it to the other, in one commit,
   and add 1 to `moves`.
-- When you comment, use `"author": "claude"`.
+- When you comment, use `"author": "claude"`. If the comment came from a voice note, add that note's id as
+  `captureId`, so the app can show where the note ended up.
 - Leave `generated`, `recurringId`, `occurrence` and `missed` alone. The app manages recurring tasks.
 
-### `entries.json`: ideas, notes, decisions and references
+### `entries.json`: notes, decisions and references
 
 ```json
-[{ "id": "e2q8r5t7yu", "type": "idea", "text": "Let people skip the tour", "projectId": "bloom", "createdAt": "2026-12-09T18:02:10-05:00", "captureId": "c8f3k2m9xq" }]
+[{ "id": "e2q8r5t7yu", "type": "note", "text": "Let people skip the tour", "projectId": "bloom", "createdAt": "2026-12-09T18:02:10-05:00", "captureId": "c8f3k2m9xq" }]
 ```
 
 The app writes these when the person confirms an inbox item. Read them for context.
+
+### `links.json`: conversations and artifacts in Claude
+
+```json
+[{ "id": "l7w3x9c2vb", "kind": "artifact", "title": "SOW open questions, one page", "url": "https://claude.ai/artifact/...", "projectId": "work", "createdAt": "2026-12-09T18:05:00-05:00", "captureId": "c8f3k2m9xq" }]
+```
+
+Each Claude Project page in the app has an "In Claude" section that lists these. Add one, directly and
+without going through the inbox, when:
+
+- you make an artifact for the person that belongs to one of their Claude Projects (`"kind": "artifact"`), or
+- a conversation is worth coming back to and you can see its real link (`"kind": "conversation"`).
+
+`url` must be a real `https://` link you were given or that a tool returned. Never invent one. `title` is a
+few plain words. Add `captureId` when it came out of a voice note. Do not add the same `url` twice.
 
 ### Other files
 

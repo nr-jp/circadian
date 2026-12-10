@@ -26,14 +26,12 @@ import { useApp, useData, useDispatch } from '../app/context';
 import { href } from '../app/router';
 import { missingOccurrences } from '../domain/commands';
 import {
-  addDays,
   formatDayMonth,
   formatStamp,
   formatTime,
   formatWeekRange,
   shiftWeek,
   WEEKDAY_NAMES,
-  weekdayName,
   weekdayOf,
   weekIdOf,
   weekNumber,
@@ -42,12 +40,19 @@ import {
 } from '../domain/dates';
 import { shortLabel } from '../domain/recurrence';
 import type { CalendarEvent, Task } from '../domain/schema';
-import { projectName, weekView, wrapUpPlan, type DayView } from '../domain/selectors';
+import { weekView, wrapUpPlan, type DayView } from '../domain/selectors';
 import { paths, type Workspace } from '../domain/workspace';
 import { Arc } from './Arc';
-import { Chip, Menu, PageError, PageHeader, PageLoading, useTodayIndex } from './kit';
+import { Chip, NO_AUTOFILL, PageError, PageHeader, PageLoading, ProjectSelect, useTodayIndex } from './kit';
 import { TaskPanel } from './TaskPanel';
 import { WrapUpDialog } from './WrapUpDialog';
+
+/** Brings an "add task" field into view and puts the cursor in it. */
+function focusAddField(input: HTMLInputElement | null): void {
+  if (!input) return;
+  input.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  input.focus({ preventScroll: true });
+}
 
 const UNSORTED = 'bucket:unsorted';
 const bucketId = (day: ISODate | null) => (day ? `bucket:${day}` : UNSORTED);
@@ -90,7 +95,7 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
   }, [ready, week, current, workspace, dispatch]);
 
   useEffect(() => {
-    const focusAdd = () => addRef.current?.focus();
+    const focusAdd = () => focusAddField(addRef.current);
     window.addEventListener('circadian:add', focusAdd);
     return () => window.removeEventListener('circadian:add', focusAdd);
   }, []);
@@ -173,7 +178,11 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
             Wrap up week
           </button>
         )}
-        <button type="button" className="btn btn-primary hide-narrow" onClick={() => addRef.current?.focus()}>
+        <button
+          type="button"
+          className="btn btn-primary hide-narrow"
+          onClick={() => focusAddField(addRef.current)}
+        >
           Add task
         </button>
       </PageHeader>
@@ -207,7 +216,7 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
         <AddTask
           label="Add a task with no day yet"
           placeholder="Add task to Unsorted"
-          inputRef={addRef}
+          inputRef={week === current ? undefined : addRef}
           onAdd={(title) => addTask(dispatch, week, title, null)}
         />
       </Section>
@@ -225,6 +234,7 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
             isToday={isToday}
             collapsed={collapsed}
             onToggle={() => setShown({ ...shown, [day.date]: collapsed })}
+            inputRef={isToday ? addRef : undefined}
             context={context}
           />
         );
@@ -296,15 +306,18 @@ function DaySection({
   isToday,
   collapsed,
   onToggle,
+  inputRef,
   context,
 }: {
   day: DayView;
   isToday: boolean;
   collapsed: boolean;
   onToggle: () => void;
+  inputRef?: RefObject<HTMLInputElement | null>;
   context: RowContext;
 }) {
   const past = day.date < context.today;
+  const canToggle = past && day.tasks.length > 0;
   return (
     <Section
       id={bucketId(day.date)}
@@ -318,9 +331,11 @@ function DaySection({
       tasks={collapsed ? [] : day.tasks}
       events={collapsed ? [] : day.events}
       context={context}
+      onHeaderClick={canToggle ? onToggle : undefined}
       action={
-        past && day.tasks.length > 0 ? (
-          <button type="button" className="btn btn-sm" aria-expanded={!collapsed} onClick={onToggle}>
+        // The whole header toggles the day; the button is there so the keyboard and screen readers can too.
+        canToggle ? (
+          <button type="button" className="btn btn-sm" aria-expanded={!collapsed}>
             {collapsed ? 'Show' : 'Hide'}
           </button>
         ) : undefined
@@ -330,6 +345,7 @@ function DaySection({
         <AddTask
           label={`Add a task to ${WEEKDAY_NAMES[day.weekday]}`}
           placeholder={`Add task to ${WEEKDAY_NAMES[day.weekday]}`}
+          inputRef={inputRef}
           onAdd={(title) => addTask(context.dispatch, context.week, title, day.date)}
         />
       )}
@@ -350,6 +366,7 @@ interface SectionProps {
   events?: CalendarEvent[];
   context: RowContext;
   action?: ReactNode;
+  onHeaderClick?: () => void;
   children?: ReactNode;
 }
 
@@ -366,6 +383,7 @@ function Section({
   events = [],
   context,
   action,
+  onHeaderClick,
   children,
 }: SectionProps) {
   const { setNodeRef, isOver } = useDroppable({ id });
@@ -376,7 +394,7 @@ function Section({
       className={`day ${className} ${isOver ? 'day-over' : ''}`}
       aria-label={title}
     >
-      <header className="dh">
+      <header className={`dh ${onHeaderClick ? 'dh-click' : ''}`} onClick={onHeaderClick}>
         {arc}
         <h2>{title}</h2>
         {note && <span className="dh-note">{note}</span>}
@@ -440,16 +458,11 @@ function RowBody({ task, context }: { task: Task; context: RowContext }) {
 }
 
 function RowContent({ task, context }: { task: Task; context: RowContext }) {
-  const { week, today, view, dispatch } = context;
+  const { week, view, dispatch } = context;
   const done = task.status === 'done';
-  const project = projectName(view, task.projectId);
   const rule = task.recurringId ? view.recurring.find((r) => r.id === task.recurringId) : undefined;
   const taskHref = href({ name: 'week', week, taskId: task.id });
-  const tomorrow = addDays(today, 1);
-  const go = (target: Parameters<typeof moveTask>[3], close: () => void) => {
-    moveTask(dispatch, week, task.id, target);
-    close();
-  };
+  const comments = task.comments.length;
   return (
     <>
       <input
@@ -470,57 +483,20 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
             {shortLabel(rule.rule)}
           </Chip>
         )}
-        {project && <Chip>{project}</Chip>}
-        <a className="btn btn-sm hide-narrow" href={taskHref}>
-          {task.comments.length
-            ? `${task.comments.length} ${task.comments.length === 1 ? 'comment' : 'comments'}`
-            : 'Comment'}
-        </a>
-        {task.comments.length > 0 && (
-          <span className="row-comments">
-            {task.comments.length === 1 ? '1 comment' : `${task.comments.length} comments`}
-          </span>
+        {task.projectId && (
+          <ProjectSelect
+            value={task.projectId}
+            projects={view.projects}
+            onChange={(projectId) => dispatch({ type: 'task.edit', week, id: task.id, projectId })}
+          />
+        )}
+        {comments > 0 && (
+          <span className="row-comments">{comments === 1 ? '1 comment' : `${comments} comments`}</span>
         )}
       </span>
-      <Menu label={`Move ${task.title}`}>
-        {(close) => (
-          <>
-            {task.day !== today && (
-              <button type="button" role="menuitem" onClick={() => go({ day: today }, close)}>
-                Today
-              </button>
-            )}
-            {task.day !== tomorrow && (
-              <button type="button" role="menuitem" onClick={() => go({ day: tomorrow }, close)}>
-                Tomorrow, {weekdayName(tomorrow)}
-              </button>
-            )}
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => go({ unsortedIn: shiftWeek(week, 1) }, close)}
-            >
-              Next week
-            </button>
-            {task.day !== null && (
-              <button type="button" role="menuitem" onClick={() => go({ unsortedIn: week }, close)}>
-                Unsorted
-              </button>
-            )}
-            <label className="menu-date">
-              Pick a date
-              <input
-                type="date"
-                defaultValue={task.day ?? today}
-                onChange={(event) => event.target.value && go({ day: event.target.value }, close)}
-              />
-            </label>
-            <a role="menuitem" href={taskHref} onClick={close}>
-              Open task
-            </a>
-          </>
-        )}
-      </Menu>
+      <a className="btn btn-sm row-more" href={taskHref} aria-label={`More about ${task.title}`}>
+        More
+      </a>
     </>
   );
 }
@@ -551,6 +527,7 @@ function AddTask({
         placeholder={placeholder}
         aria-label={label}
         enterKeyHint="done"
+        {...NO_AUTOFILL}
       />
       {title.trim() && (
         <button type="submit" className="btn btn-sm btn-primary">

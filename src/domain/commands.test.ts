@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apply, bucket, pathsFor, type Command } from './commands';
-import { weekView, wrapUpPlan } from './selectors';
+import { captureOutcomes, weekView, wrapUpPlan } from './selectors';
 import { Workspace, type Docs } from './workspace';
 
 const W50 = '2026-W50';
@@ -199,8 +199,12 @@ describe('inbox', () => {
     { broken: true },
   ]);
 
-  it('drops unreadable items instead of failing', () => {
-    expect(new Workspace({ 'inbox.json': inbox }).inbox.map((i) => i.id)).toEqual(['i1', 'i2']);
+  it('drops unreadable items instead of failing, and reads old ideas as notes', () => {
+    const read = new Workspace({ 'inbox.json': inbox }).inbox;
+    expect(read.map((i) => [i.id, i.type])).toEqual([
+      ['i1', 'task'],
+      ['i2', 'note'],
+    ]);
   });
 
   it('turns a confirmed task into a task and anything else into an entry', () => {
@@ -219,7 +223,7 @@ describe('inbox', () => {
       {
         type: 'inbox.confirm',
         id: 'i2',
-        itemType: 'idea',
+        itemType: 'note',
         projectId: 'family',
         day: null,
         week: W50,
@@ -242,6 +246,134 @@ describe('inbox', () => {
     expect(weekView(ws, W50).days[3]!.tasks).toMatchObject([
       { id: 't1', title: 'Chase the SOW', captureId: 'c1' },
     ]);
-    expect(ws.entries).toMatchObject([{ id: 'e1', type: 'idea', projectId: 'family' }]);
+    expect(ws.entries).toMatchObject([{ id: 'e1', type: 'note', projectId: 'family' }]);
+  });
+});
+
+describe('comments', () => {
+  const said = (id: string, text: string): Command => ({
+    type: 'task.comment',
+    week: W50,
+    id: 'a',
+    comment: { id, author: 'you', text, at },
+  });
+
+  it('can be edited and deleted', () => {
+    const docs = run(
+      {},
+      add('a', '2026-12-09'),
+      said('c1', 'First'),
+      said('c2', 'Second'),
+      { type: 'task.commentEdit', week: W50, id: 'a', commentId: 'c1', text: ' First, fixed ', at: 'later' },
+      { type: 'task.commentDelete', week: W50, id: 'a', commentId: 'c2' },
+      { type: 'task.commentDelete', week: W50, id: 'a', commentId: 'c2' },
+    );
+    expect(new Workspace(docs).week(W50).tasks[0]!.comments).toEqual([
+      { id: 'c1', author: 'you', text: 'First, fixed', at, editedAt: 'later' },
+    ]);
+  });
+});
+
+describe('links to Claude', () => {
+  const link = {
+    id: 'l1',
+    kind: 'artifact' as const,
+    title: 'SOW summary',
+    url: 'https://claude.ai/artifact/abc',
+    projectId: 'work',
+    createdAt: at,
+  };
+
+  it('are added once and can be removed', () => {
+    let docs = run({}, { type: 'link.add', link }, { type: 'link.add', link: { ...link, id: 'l2' } });
+    expect(new Workspace(docs).links.map((l) => l.id)).toEqual(['l1']);
+    docs = run(docs, { type: 'link.remove', id: 'l1' });
+    expect(new Workspace(docs).links).toEqual([]);
+  });
+
+  it('never keep anything but https links', () => {
+    const stored = JSON.stringify([link, { ...link, id: 'bad', url: 'javascript:alert(1)' }]);
+    expect(new Workspace({ 'links.json': stored }).links.map((l) => l.id)).toEqual(['l1']);
+    const projects = JSON.stringify([{ id: 'work', name: 'Work', claudeUrl: 'javascript:alert(1)' }]);
+    expect(new Workspace({ 'config/projects.json': projects }).projects).toEqual([
+      { id: 'work', name: 'Work' },
+    ]);
+  });
+});
+
+describe('where a voice note ended up', () => {
+  it('finds everything filed from it', () => {
+    const docs = run(
+      {
+        'inbox.json': JSON.stringify([
+          {
+            id: 'i1',
+            type: 'task',
+            text: 'Chase the SOW',
+            projectId: null,
+            day: null,
+            captureId: 'cap',
+            createdAt: at,
+          },
+          {
+            id: 'i2',
+            type: 'note',
+            text: 'Wren',
+            projectId: null,
+            day: null,
+            captureId: 'cap',
+            createdAt: at,
+          },
+          {
+            id: 'i3',
+            type: 'task',
+            text: 'Still waiting',
+            projectId: null,
+            day: null,
+            captureId: 'cap',
+            createdAt: at,
+          },
+        ]),
+        'links.json': JSON.stringify([
+          {
+            id: 'l1',
+            kind: 'conversation',
+            title: 'Chat',
+            url: 'https://claude.ai/chat/x',
+            projectId: null,
+            captureId: 'cap',
+          },
+        ]),
+      },
+      add('a', '2026-12-09'),
+      {
+        type: 'task.comment',
+        week: W50,
+        id: 'a',
+        comment: { id: 'c1', author: 'claude', text: 'Noted', at, captureId: 'cap' },
+      },
+      {
+        type: 'inbox.confirm',
+        id: 'i1',
+        itemType: 'task',
+        projectId: null,
+        day: null,
+        week: W50,
+        newId: 't1',
+        at,
+      },
+      {
+        type: 'inbox.confirm',
+        id: 'i2',
+        itemType: 'note',
+        projectId: null,
+        day: null,
+        week: W50,
+        newId: 'e1',
+        at,
+      },
+    );
+    const kinds = captureOutcomes(new Workspace(docs), 'cap', [W50]).map((o) => o.kind);
+    expect(kinds.sort()).toEqual(['comment', 'entry', 'link', 'pending', 'task']);
   });
 });

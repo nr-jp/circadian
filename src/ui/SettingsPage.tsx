@@ -2,7 +2,7 @@ import { useApp, useEngine } from '../app/context';
 import { href } from '../app/router';
 import { DEMO_KEY, repositoryName } from '../app/session';
 import type { ThemeChoice } from '../app/theme';
-import { CalendarsEditor, ClaudeInstruction, InstallGuide, ProjectsEditor } from './Editors';
+import { CalendarsEditor, ClaudeInstruction, InstallGuide, ProjectsEditor, RepositoryFiles } from './Editors';
 import { PageHeader, Segmented } from './kit';
 
 const THEMES: readonly { value: ThemeChoice; label: string }[] = [
@@ -41,6 +41,7 @@ export function SettingsPage() {
             apps you allow can read it.
           </p>
         )}
+        <RepositoryFiles quietWhenReady />
         <div className="actions">
           <button type="button" className="btn" onClick={leave}>
             {demo ? 'Connect my own repository' : 'Disconnect this browser'}
