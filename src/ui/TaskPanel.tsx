@@ -1,0 +1,415 @@
+/** One task: rename it, move it, make it repeat, comment on it. Opens beside the week on wide screens. */
+import { useEffect, useState, type FormEvent } from 'react';
+import { comment, dropTask, moveTask, setDone } from '../app/actions';
+import { useApp, useData, useDispatch } from '../app/context';
+import { href, navigate } from '../app/router';
+import {
+  addDays,
+  formatLong,
+  formatStamp,
+  monthOf,
+  shiftWeek,
+  weekdayOf,
+  WEEKDAY_NAMES,
+  type ISODate,
+  type WeekId,
+} from '../domain/dates';
+import { newId } from '../domain/ids';
+import { DEFAULT_RULE, describeRule, nextOccurrence } from '../domain/recurrence';
+import type { RepeatRule, Task } from '../domain/schema';
+import { findTask, recurringFor } from '../domain/selectors';
+import { paths } from '../domain/workspace';
+import { Arc } from './Arc';
+import { Chip, Segmented } from './kit';
+
+export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
+  const { today } = useApp();
+  const dispatch = useDispatch();
+  const { view, ready } = useData([paths.week(week), paths.recurring, paths.projects]);
+  const task = ready ? findTask(view, week, taskId) : undefined;
+  const captureMonth = task?.captureId && task.createdAt ? monthOf(task.createdAt.slice(0, 10)) : null;
+  const captures = useData(captureMonth ? [paths.captures(captureMonth)] : []);
+  const capture = captureMonth
+    ? captures.view.captures(captureMonth).find((c) => c.id === task?.captureId)
+    : undefined;
+  const close = href({ name: 'week', week });
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+      )
+        navigate({ name: 'week', week });
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [week]);
+
+  if (!ready) return null;
+  if (!task) {
+    return (
+      <aside className="panel" aria-label="Task">
+        <a href={close}>Back to week</a>
+        <p className="muted">This task is no longer in this week. It may have been moved.</p>
+      </aside>
+    );
+  }
+
+  const done = task.status === 'done';
+  const rule = recurringFor(view, task);
+  const move = (target: Parameters<typeof moveTask>[3]) => {
+    const to = moveTask(dispatch, week, task.id, target);
+    navigate({ name: 'week', week: to, taskId: task.id }, { replace: true });
+  };
+
+  return (
+    <>
+      <a className="scrim" href={close} aria-label="Close task" tabIndex={-1} />
+      <aside className="panel" aria-label={`Task: ${task.title}`}>
+        <div className="panel-top">
+          <a href={close}>Back to week</a>
+          {task.day ? (
+            <span className={`pill day-${weekdayOf(task.day)}`}>{formatLong(task.day)}</span>
+          ) : (
+            <Chip>Unsorted</Chip>
+          )}
+        </div>
+
+        <Title task={task} onSave={(title) => dispatch({ type: 'task.edit', week, id: task.id, title })} />
+
+        <div className="chips">
+          <label className="chip chip-select">
+            <span className="sr-only">Claude Project</span>
+            <select
+              value={task.projectId ?? ''}
+              onChange={(event) =>
+                dispatch({ type: 'task.edit', week, id: task.id, projectId: event.target.value || null })
+              }
+            >
+              <option value="">No Claude Project</option>
+              {view.projects
+                .filter((p) => !p.archived || p.id === task.projectId)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Claude Project: {p.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {task.moves >= 2 && <Chip>Moved {task.moves} times</Chip>}
+          {task.createdAt && <Chip>Created {formatStamp(task.createdAt)}</Chip>}
+        </div>
+
+        {capture && (
+          <section className="quote">
+            <p className="muted small">From your voice note in Claude, {formatStamp(capture.at)}</p>
+            <p>“{capture.text}”</p>
+            <a className="small" href={href({ name: 'log' })}>
+              Open in capture log
+            </a>
+          </section>
+        )}
+
+        <section className="card">
+          <h2>Move</h2>
+          <div className="options">
+            {task.day !== today && <Option onClick={() => move({ day: today })}>Today</Option>}
+            {task.day !== addDays(today, 1) && (
+              <Option onClick={() => move({ day: addDays(today, 1) })}>Tomorrow</Option>
+            )}
+            <Option onClick={() => move({ unsortedIn: shiftWeek(week, 1) })}>Next week</Option>
+            {task.day !== null && <Option onClick={() => move({ unsortedIn: week })}>Unsorted</Option>}
+            <label className="opt opt-date">
+              Pick a date
+              <input
+                type="date"
+                value={task.day ?? ''}
+                onChange={(event) => event.target.value && move({ day: event.target.value })}
+              />
+            </label>
+          </div>
+          <hr />
+          <h2>Repeat</h2>
+          <RepeatEditor
+            rule={rule?.rule ?? null}
+            start={rule?.start ?? task.day ?? today}
+            after={task.occurrence ?? task.day ?? today}
+            onChange={(next) =>
+              dispatch({
+                type: 'task.repeat',
+                week,
+                id: task.id,
+                recurringId: task.recurringId ?? newId(),
+                rule: next,
+                today,
+                at: new Date().toISOString(),
+              })
+            }
+          />
+        </section>
+
+        <section className="comments">
+          <h2>Comments</h2>
+          {task.comments.length === 0 && (
+            <p className="muted small">
+              Nothing yet. You can also tell Claude: “Circadian, comment on {task.title}: …”.
+            </p>
+          )}
+          {task.comments.map((c) => (
+            <article key={c.id}>
+              <p className="muted small">
+                {c.author === 'claude' ? 'Claude' : 'You'}, {formatStamp(c.at)}
+              </p>
+              <p className="comment-text">{c.text}</p>
+            </article>
+          ))}
+          <CommentForm onAdd={(text) => comment(dispatch, week, task.id, text)} />
+        </section>
+
+        <div className="actions panel-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setDone(dispatch, week, task, !done)}
+          >
+            {done ? 'Reopen' : 'Mark done'}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              dropTask(dispatch, week, task);
+              navigate({ name: 'week', week });
+            }}
+          >
+            Drop it
+          </button>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+function Option({ onClick, on, children }: { onClick: () => void; on?: boolean; children: string }) {
+  return (
+    <button type="button" className={`opt ${on ? 'opt-on' : ''}`} aria-pressed={on} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
+function Title({ task, onSave }: { task: Task; onSave: (title: string) => void }) {
+  const [draft, setDraft] = useState(task.title);
+  useEffect(() => setDraft(task.title), [task.title]);
+  const save = () => {
+    const clean = draft.trim();
+    if (clean && clean !== task.title) onSave(clean);
+    else setDraft(task.title);
+  };
+  return (
+    <textarea
+      className="title-input"
+      aria-label="Task title"
+      rows={1}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value.replace(/\n/g, ' '))}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+function CommentForm({ onAdd }: { onAdd: (text: string) => void }) {
+  const [text, setText] = useState('');
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onAdd(text);
+    setText('');
+  };
+  return (
+    <form className="comment-form" onSubmit={submit}>
+      <label htmlFor="new-comment">Add a comment</label>
+      <textarea
+        id="new-comment"
+        rows={3}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        placeholder="Type, or dictate with the keyboard mic"
+      />
+      <button type="submit" className="btn" disabled={!text.trim()}>
+        Add comment
+      </button>
+    </form>
+  );
+}
+
+const UNITS = [
+  { value: 'day', label: 'Day' },
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
+  { value: 'year', label: 'Year' },
+] as const;
+
+type Preset = 'never' | 'day' | 'week' | 'month' | 'custom';
+
+function presetOf(rule: RepeatRule | null): Preset {
+  if (!rule) return 'never';
+  const simple = rule.every === 1 && rule.ends.type === 'never' && rule.weekdays.length <= 1;
+  return simple && rule.unit !== 'year' ? rule.unit : 'custom';
+}
+
+function RepeatEditor({
+  rule,
+  start,
+  after,
+  onChange,
+}: {
+  rule: RepeatRule | null;
+  start: ISODate;
+  after: ISODate;
+  onChange: (rule: RepeatRule | null) => void;
+}) {
+  const [custom, setCustom] = useState(false);
+  const preset = custom && rule ? 'custom' : presetOf(rule);
+  const current = rule ?? DEFAULT_RULE;
+  const weekdays = current.weekdays.length ? current.weekdays : [weekdayOf(start)];
+  const next = rule ? nextOccurrence(rule, start, after) : null;
+  const update = (patch: Partial<RepeatRule>) => onChange({ ...current, ...patch });
+
+  const choose = (value: Preset) => {
+    setCustom(value === 'custom');
+    if (value === 'never') onChange(null);
+    else if (value === 'custom') onChange(rule ?? DEFAULT_RULE);
+    else onChange({ every: 1, unit: value, weekdays: [], ends: { type: 'never' } });
+  };
+
+  const toggleWeekday = (day: number) => {
+    const set = new Set(weekdays);
+    if (!set.delete(day)) set.add(day);
+    if (set.size) update({ weekdays: [...set].sort((a, b) => a - b) });
+  };
+
+  return (
+    <div className="repeat">
+      <div className="options">
+        {(['never', 'day', 'week', 'month', 'custom'] as const).map((value) => (
+          <Option key={value} on={preset === value} onClick={() => choose(value)}>
+            {{ never: 'Never', day: 'Daily', week: 'Weekly', month: 'Monthly', custom: 'Custom' }[value]}
+          </Option>
+        ))}
+      </div>
+
+      {preset === 'custom' && (
+        <div className="repeat-custom">
+          <div className="repeat-line">
+            <span>Every</span>
+            <div className="stepper">
+              <button
+                type="button"
+                aria-label="Less often"
+                disabled={current.every <= 1}
+                onClick={() => update({ every: current.every - 1 })}
+              >
+                −
+              </button>
+              <output aria-label="Interval">{current.every}</output>
+              <button
+                type="button"
+                aria-label="More often"
+                onClick={() => update({ every: current.every + 1 })}
+              >
+                +
+              </button>
+            </div>
+            <Segmented
+              label="Unit"
+              value={current.unit}
+              options={UNITS}
+              onChange={(unit) => update({ unit, weekdays: [] })}
+            />
+          </div>
+          {current.unit === 'week' && (
+            <div className="weekdays" role="group" aria-label="On these days">
+              {WEEKDAY_NAMES.map((name, day) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={`weekday day-${day}`}
+                  aria-pressed={weekdays.includes(day)}
+                  aria-label={name}
+                  onClick={() => toggleWeekday(day)}
+                >
+                  {name.slice(0, 1)}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="repeat-line">
+            <span>Ends</span>
+            <Option on={current.ends.type === 'never'} onClick={() => update({ ends: { type: 'never' } })}>
+              Never
+            </Option>
+            <Option
+              on={current.ends.type === 'on'}
+              onClick={() => update({ ends: { type: 'on', date: addDays(start, 90) } })}
+            >
+              On a date
+            </Option>
+            <Option
+              on={current.ends.type === 'after'}
+              onClick={() => update({ ends: { type: 'after', count: 10 } })}
+            >
+              After a count
+            </Option>
+          </div>
+          {current.ends.type === 'on' && (
+            <label className="repeat-line">
+              <span>Last day</span>
+              <input
+                type="date"
+                value={current.ends.date}
+                min={start}
+                onChange={(event) =>
+                  event.target.value && update({ ends: { type: 'on', date: event.target.value } })
+                }
+              />
+            </label>
+          )}
+          {current.ends.type === 'after' && (
+            <label className="repeat-line">
+              <span>Times</span>
+              <input
+                type="number"
+                min={1}
+                max={999}
+                value={current.ends.count}
+                onChange={(event) =>
+                  update({ ends: { type: 'after', count: Math.max(1, Number(event.target.value) || 1) } })
+                }
+              />
+            </label>
+          )}
+        </div>
+      )}
+
+      {rule ? (
+        <p className={`summary day-${weekdayOf(next ?? start)}`}>
+          <Arc size={22} day={weekdayOf(next ?? start)} weight={18} />
+          <span>
+            {describeRule(rule, start)}. {next ? `Next one: ${formatLong(next)}.` : 'No more after this one.'}
+          </span>
+        </p>
+      ) : (
+        <p className="muted small">
+          Custom takes any interval, such as every 3 days or every 2 weeks on Friday.
+        </p>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,562 @@
+/** The week board: Unsorted on top, then a section per day. Tasks drag between them. */
+import {
+  closestCenter,
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  MouseSensor,
+  pointerWithin,
+  TouchSensor,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type CollisionDetection,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { addTask, moveTask, setDone, type Dispatch } from '../app/actions';
+import { useApp, useData, useDispatch } from '../app/context';
+import { href } from '../app/router';
+import { missingOccurrences } from '../domain/commands';
+import {
+  addDays,
+  formatDayMonth,
+  formatStamp,
+  formatTime,
+  formatWeekRange,
+  shiftWeek,
+  WEEKDAY_NAMES,
+  weekdayName,
+  weekdayOf,
+  weekIdOf,
+  weekNumber,
+  type ISODate,
+  type WeekId,
+} from '../domain/dates';
+import { shortLabel } from '../domain/recurrence';
+import type { CalendarEvent, Task } from '../domain/schema';
+import { projectName, weekView, wrapUpPlan, type DayView } from '../domain/selectors';
+import { paths, type Workspace } from '../domain/workspace';
+import { Arc } from './Arc';
+import { Chip, Menu, PageError, PageHeader, PageLoading, useTodayIndex } from './kit';
+import { TaskPanel } from './TaskPanel';
+import { WrapUpDialog } from './WrapUpDialog';
+
+const UNSORTED = 'bucket:unsorted';
+const bucketId = (day: ISODate | null) => (day ? `bucket:${day}` : UNSORTED);
+
+/** Prefer the row under the pointer, then the list under it, then whatever is nearest (for keyboards). */
+const collision: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  const rows = hits.filter((hit) => !String(hit.id).includes(':'));
+  return rows.length ? rows : hits.length ? hits : closestCenter(args);
+};
+
+interface RowContext {
+  week: WeekId;
+  today: ISODate;
+  view: Workspace;
+  dispatch: Dispatch;
+}
+
+export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
+  const { today } = useApp();
+  const dispatch = useDispatch();
+  const todayIndex = useTodayIndex();
+  const current = weekIdOf(today);
+  const data = useData([paths.week(week), paths.recurring, paths.projects, paths.events]);
+  const [wrapping, setWrapping] = useState(false);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [shown, setShown] = useState<Record<ISODate, boolean>>({});
+  const addRef = useRef<HTMLInputElement>(null);
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  // Recurring tasks appear in a week the first time it is opened, for this week and later ones only.
+  const { ready, view: workspace } = data;
+  useEffect(() => {
+    if (ready && week >= current && missingOccurrences(workspace, week).length)
+      dispatch({ type: 'week.materialize', week });
+  }, [ready, week, current, workspace, dispatch]);
+
+  useEffect(() => {
+    const focusAdd = () => addRef.current?.focus();
+    window.addEventListener('circadian:add', focusAdd);
+    return () => window.removeEventListener('circadian:add', focusAdd);
+  }, []);
+
+  if (!ready)
+    return data.error ? (
+      <PageError message={data.error} onRetry={data.retry} />
+    ) : (
+      <PageLoading label="Loading your week" />
+    );
+
+  const view = weekView(workspace, week);
+  const plan = wrapUpPlan(workspace, week);
+  const left = plan.moving.length + plan.recurring.length;
+  const isPast = week < current;
+  const wrapTarget = isPast ? current : shiftWeek(week, 1);
+  const showBanner = left > 0 && (isPast || (week === current && todayIndex >= 4));
+  const context: RowContext = { week, today, view: workspace, dispatch };
+  const allTasks = [...view.unsorted, ...view.days.flatMap((day) => day.tasks)];
+  const draggedTask = allTasks.find((task) => task.id === dragging);
+  const synced = workspace.events.syncedAt;
+
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    setDragging(null);
+    if (!over) return;
+    const id = String(active.id);
+    const target = String(over.id);
+    const task = allTasks.find((t) => t.id === id);
+    if (!task) return;
+    if (target === 'week:next' || target === 'week:prev') {
+      moveTask(dispatch, week, id, { unsortedIn: shiftWeek(week, target === 'week:next' ? 1 : -1) });
+      return;
+    }
+    const listOf = (day: ISODate | null) =>
+      day ? (view.days.find((d) => d.date === day)?.tasks ?? []) : view.unsorted;
+    let day: ISODate | null;
+    let before: string | null = null;
+    if (target.startsWith('bucket:')) {
+      day = target === UNSORTED ? null : target.slice(7);
+      const list = listOf(day);
+      if (task.day === day && list[list.length - 1]?.id === id) return;
+    } else {
+      const overTask = allTasks.find((t) => t.id === target);
+      if (!overTask || overTask.id === id) return;
+      day = overTask.day;
+      const list = listOf(day);
+      const from = list.findIndex((t) => t.id === id);
+      const to = list.findIndex((t) => t.id === target);
+      // Dragging down within a list lands after the row you drop on; otherwise before it.
+      before = from >= 0 && from < to ? (list[to + 1]?.id ?? null) : target;
+    }
+    moveTask(dispatch, week, id, day ? { day } : { unsortedIn: week }, before);
+  };
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={collision}
+      onDragStart={(event) => setDragging(String(event.active.id))}
+      onDragCancel={() => setDragging(null)}
+      onDragEnd={onDragEnd}
+    >
+      <PageHeader
+        title={`Week ${weekNumber(week)}`}
+        sub={
+          <>
+            {formatWeekRange(week)}.{synced ? ` Calendars last changed ${formatStamp(synced)}.` : ''}
+          </>
+        }
+      >
+        <WeekLink id="week:prev" week={shiftWeek(week, -1)} label="Previous week" />
+        {week !== current && (
+          <a className="btn" href={href({ name: 'week', week: current })}>
+            This week
+          </a>
+        )}
+        <WeekLink id="week:next" week={shiftWeek(week, 1)} label="Next week" />
+        {left > 0 && (
+          <button type="button" className="btn" onClick={() => setWrapping(true)}>
+            Wrap up week
+          </button>
+        )}
+        <button type="button" className="btn btn-primary hide-narrow" onClick={() => addRef.current?.focus()}>
+          Add task
+        </button>
+      </PageHeader>
+
+      <WeekStrip days={view.days} today={today} />
+
+      {showBanner && (
+        <div className={`banner ${isPast ? '' : `day-${todayIndex} banner-day`}`}>
+          {!isPast && <Arc size={30} day={todayIndex} progress={view.days[todayIndex]?.progress ?? 0} mono />}
+          <p>
+            <strong>
+              {isPast ? `Week ${weekNumber(week)} is over.` : `${WEEKDAY_NAMES[todayIndex]} is nearly done.`}
+            </strong>{' '}
+            {left === 1 ? '1 task is' : `${left} tasks are`} still open
+            {isPast ? '' : ` in week ${weekNumber(week)}`}.
+          </p>
+          <button type="button" className="btn btn-primary" onClick={() => setWrapping(true)}>
+            Wrap up week
+          </button>
+        </div>
+      )}
+
+      <Section
+        id={UNSORTED}
+        title="Unsorted"
+        note="No day yet. Drag onto a day when you know."
+        count={view.unsorted.length ? `${view.unsorted.length} open` : ''}
+        tasks={view.unsorted}
+        context={context}
+      >
+        <AddTask
+          label="Add a task with no day yet"
+          placeholder="Add task to Unsorted"
+          inputRef={addRef}
+          onAdd={(title) => addTask(dispatch, week, title, null)}
+        />
+      </Section>
+
+      {view.days.map((day) => {
+        const isToday = day.date === today;
+        const collapsed =
+          shown[day.date] === undefined
+            ? day.date < today && day.open === 0 && day.done > 0
+            : !shown[day.date];
+        return (
+          <DaySection
+            key={day.date}
+            day={day}
+            isToday={isToday}
+            collapsed={collapsed}
+            onToggle={() => setShown({ ...shown, [day.date]: collapsed })}
+            context={context}
+          />
+        );
+      })}
+
+      <DragOverlay>
+        {draggedTask && <ul className="rows overlay">{<RowBody task={draggedTask} context={context} />}</ul>}
+      </DragOverlay>
+
+      {wrapping && <WrapUpDialog from={week} to={wrapTarget} onClose={() => setWrapping(false)} />}
+      {taskId && <TaskPanel week={week} taskId={taskId} />}
+    </DndContext>
+  );
+}
+
+/** Previous and next week are also places to drop a task. */
+function WeekLink({ id, week, label }: { id: string; week: WeekId; label: string }) {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  return (
+    <a ref={setNodeRef} className={`btn ${isOver ? 'btn-over' : ''}`} href={href({ name: 'week', week })}>
+      {label}
+    </a>
+  );
+}
+
+function WeekStrip({ days, today }: { days: DayView[]; today: ISODate }) {
+  return (
+    <nav className="strip" aria-label="Days of the week">
+      {days.map((day) => {
+        const isToday = day.date === today;
+        const dayNumber = Number(day.date.slice(8));
+        return (
+          <button
+            key={day.date}
+            type="button"
+            className={`strip-day day-${day.weekday} ${isToday ? 'strip-today' : ''}`}
+            aria-current={isToday ? 'date' : undefined}
+            onClick={() =>
+              document
+                .getElementById(`day-${day.date}`)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+          >
+            <Arc size={18} day={day.weekday} progress={day.progress} mono={isToday} />
+            <span className="strip-short">
+              <span>{WEEKDAY_NAMES[day.weekday].slice(0, 1)}</span>
+              <b>{dayNumber}</b>
+            </span>
+            <span className="strip-long">
+              {isToday
+                ? `${WEEKDAY_NAMES[day.weekday]} ${dayNumber}, today`
+                : `${WEEKDAY_NAMES[day.weekday].slice(0, 3)} ${dayNumber}`}
+            </span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function countLabel(open: number, done: number): string {
+  if (open && done) return `${open} open, ${done} done`;
+  if (open) return `${open} open`;
+  return done ? `${done} done, nothing open` : '';
+}
+
+function DaySection({
+  day,
+  isToday,
+  collapsed,
+  onToggle,
+  context,
+}: {
+  day: DayView;
+  isToday: boolean;
+  collapsed: boolean;
+  onToggle: () => void;
+  context: RowContext;
+}) {
+  const past = day.date < context.today;
+  return (
+    <Section
+      id={bucketId(day.date)}
+      anchor={`day-${day.date}`}
+      className={`day-${day.weekday} ${isToday ? 'day-today' : 'day-tinted'}`}
+      arc={<Arc size={isToday ? 30 : 22} day={day.weekday} progress={day.progress} mono={isToday} />}
+      title={WEEKDAY_NAMES[day.weekday]}
+      note={formatDayMonth(day.date)}
+      badge={isToday ? 'Today' : undefined}
+      count={countLabel(day.open, day.done)}
+      tasks={collapsed ? [] : day.tasks}
+      events={collapsed ? [] : day.events}
+      context={context}
+      action={
+        past && day.tasks.length > 0 ? (
+          <button type="button" className="btn btn-sm" aria-expanded={!collapsed} onClick={onToggle}>
+            {collapsed ? 'Show' : 'Hide'}
+          </button>
+        ) : undefined
+      }
+    >
+      {!collapsed && (
+        <AddTask
+          label={`Add a task to ${WEEKDAY_NAMES[day.weekday]}`}
+          placeholder={`Add task to ${WEEKDAY_NAMES[day.weekday]}`}
+          onAdd={(title) => addTask(context.dispatch, context.week, title, day.date)}
+        />
+      )}
+    </Section>
+  );
+}
+
+interface SectionProps {
+  id: string;
+  anchor?: string;
+  className?: string;
+  arc?: ReactNode;
+  title: string;
+  note?: string;
+  badge?: string;
+  count: string;
+  tasks: Task[];
+  events?: CalendarEvent[];
+  context: RowContext;
+  action?: ReactNode;
+  children?: ReactNode;
+}
+
+function Section({
+  id,
+  anchor,
+  className = '',
+  arc,
+  title,
+  note,
+  badge,
+  count,
+  tasks,
+  events = [],
+  context,
+  action,
+  children,
+}: SectionProps) {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  return (
+    <section
+      ref={setNodeRef}
+      id={anchor}
+      className={`day ${className} ${isOver ? 'day-over' : ''}`}
+      aria-label={title}
+    >
+      <header className="dh">
+        {arc}
+        <h2>{title}</h2>
+        {note && <span className="dh-note">{note}</span>}
+        {badge && <span className="dh-badge">{badge}</span>}
+        <span className="dh-count">{count}</span>
+        {action}
+      </header>
+      {events.length > 0 && (
+        <ul className="rows events">
+          {events.map((event) => (
+            <li key={event.id} className="row event">
+              <span className="event-time">{event.allDay ? 'All day' : formatTime(event.start)}</span>
+              <span className="row-title">{event.title}</span>
+              {event.calendar && <Chip>{event.calendar}</Chip>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <SortableContext items={tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
+        <ul className="rows">
+          {tasks.map((task) => (
+            <TaskRow key={task.id} task={task} context={context} />
+          ))}
+        </ul>
+      </SortableContext>
+      {children}
+    </section>
+  );
+}
+
+function TaskRow({ task, context }: { task: Task; context: RowContext }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({ id: task.id });
+  return (
+    <li
+      ref={setNodeRef}
+      className={`row task-row ${isDragging ? 'row-dragging' : ''}`}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+    >
+      <button
+        ref={setActivatorNodeRef}
+        type="button"
+        className="grip"
+        aria-label={`Move ${task.title}`}
+        {...attributes}
+        {...listeners}
+      />
+      <RowContent task={task} context={context} />
+    </li>
+  );
+}
+
+/** The row as shown under the pointer while dragging. */
+function RowBody({ task, context }: { task: Task; context: RowContext }) {
+  return (
+    <li className="row task-row">
+      <span className="grip" aria-hidden="true" />
+      <RowContent task={task} context={context} />
+    </li>
+  );
+}
+
+function RowContent({ task, context }: { task: Task; context: RowContext }) {
+  const { week, today, view, dispatch } = context;
+  const done = task.status === 'done';
+  const project = projectName(view, task.projectId);
+  const rule = task.recurringId ? view.recurring.find((r) => r.id === task.recurringId) : undefined;
+  const taskHref = href({ name: 'week', week, taskId: task.id });
+  const tomorrow = addDays(today, 1);
+  const go = (target: Parameters<typeof moveTask>[3], close: () => void) => {
+    moveTask(dispatch, week, task.id, target);
+    close();
+  };
+  return (
+    <>
+      <input
+        type="checkbox"
+        className={task.day ? `check day-${weekdayOf(task.day)}` : 'check'}
+        checked={done}
+        aria-label={`Done: ${task.title}`}
+        onChange={(event) => setDone(dispatch, week, task, event.target.checked)}
+      />
+      <a className={`row-title ${done ? 'row-done' : ''}`} href={taskHref}>
+        {task.title}
+      </a>
+      <span className="row-meta">
+        {task.moves >= 2 && !done && <Chip className="hide-narrow">Moved {task.moves} times</Chip>}
+        {rule && (
+          <Chip>
+            <Arc size={13} day={0} weight={20} mono track={false} />
+            {shortLabel(rule.rule)}
+          </Chip>
+        )}
+        {project && <Chip>{project}</Chip>}
+        <a className="btn btn-sm hide-narrow" href={taskHref}>
+          {task.comments.length
+            ? `${task.comments.length} ${task.comments.length === 1 ? 'comment' : 'comments'}`
+            : 'Comment'}
+        </a>
+        {task.comments.length > 0 && (
+          <span className="row-comments">
+            {task.comments.length === 1 ? '1 comment' : `${task.comments.length} comments`}
+          </span>
+        )}
+      </span>
+      <Menu label={`Move ${task.title}`}>
+        {(close) => (
+          <>
+            {task.day !== today && (
+              <button type="button" role="menuitem" onClick={() => go({ day: today }, close)}>
+                Today
+              </button>
+            )}
+            {task.day !== tomorrow && (
+              <button type="button" role="menuitem" onClick={() => go({ day: tomorrow }, close)}>
+                Tomorrow, {weekdayName(tomorrow)}
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => go({ unsortedIn: shiftWeek(week, 1) }, close)}
+            >
+              Next week
+            </button>
+            {task.day !== null && (
+              <button type="button" role="menuitem" onClick={() => go({ unsortedIn: week }, close)}>
+                Unsorted
+              </button>
+            )}
+            <label className="menu-date">
+              Pick a date
+              <input
+                type="date"
+                defaultValue={task.day ?? today}
+                onChange={(event) => event.target.value && go({ day: event.target.value }, close)}
+              />
+            </label>
+            <a role="menuitem" href={taskHref} onClick={close}>
+              Open task
+            </a>
+          </>
+        )}
+      </Menu>
+    </>
+  );
+}
+
+function AddTask({
+  label,
+  placeholder,
+  onAdd,
+  inputRef,
+}: {
+  label: string;
+  placeholder: string;
+  onAdd: (title: string) => void;
+  inputRef?: RefObject<HTMLInputElement | null>;
+}) {
+  const [title, setTitle] = useState('');
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onAdd(title);
+    setTitle('');
+  };
+  return (
+    <form className="add" onSubmit={submit}>
+      <input
+        ref={inputRef}
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        placeholder={placeholder}
+        aria-label={label}
+        enterKeyHint="done"
+      />
+      {title.trim() && (
+        <button type="submit" className="btn btn-sm btn-primary">
+          Add
+        </button>
+      )}
+    </form>
+  );
+}

@@ -1,0 +1,107 @@
+/** Read-only questions the screens ask of the data. */
+import { today, weekDays, weekdayOf, type ISODate, type WeekId, type Weekday } from './dates';
+import { bucket } from './commands';
+import { nextOccurrence, shortLabel } from './recurrence';
+import type { CalendarEvent, Recurring, Task } from './schema';
+import type { Workspace } from './workspace';
+
+export interface DayView {
+  date: ISODate;
+  weekday: Weekday;
+  tasks: Task[];
+  events: CalendarEvent[];
+  open: number;
+  done: number;
+  /** Share of the day's tasks that are done, 0 to 1. */
+  progress: number;
+}
+
+export interface WeekView {
+  week: WeekId;
+  days: DayView[];
+  unsorted: Task[];
+  open: number;
+}
+
+/** The local calendar date an event starts on. */
+function eventDate(event: CalendarEvent): ISODate {
+  return event.allDay ? event.start.slice(0, 10) : today(new Date(event.start));
+}
+
+export function eventsOn(events: CalendarEvent[], date: ISODate): CalendarEvent[] {
+  return events
+    .filter((event) => {
+      if (!event.allDay) return eventDate(event) === date;
+      const start = event.start.slice(0, 10);
+      const end = event.end.slice(0, 10);
+      // All-day events end on the morning after their last day.
+      return end > start ? date >= start && date < end : date === start;
+    })
+    .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.localeCompare(b.start));
+}
+
+export function progressOf(tasks: Task[]): number {
+  const counted = tasks.filter((t) => t.status !== 'dropped');
+  return counted.length ? counted.filter((t) => t.status === 'done').length / counted.length : 0;
+}
+
+export function weekView(ws: Workspace, week: WeekId): WeekView {
+  const doc = ws.week(week);
+  const events = ws.events.events;
+  const days = weekDays(week).map((date): DayView => {
+    const tasks = bucket(doc, date);
+    const done = tasks.filter((t) => t.status === 'done').length;
+    return {
+      date,
+      weekday: weekdayOf(date),
+      tasks,
+      events: eventsOn(events, date),
+      open: tasks.length - done,
+      done,
+      progress: progressOf(tasks),
+    };
+  });
+  const unsorted = bucket(doc, null);
+  const open = doc.tasks.filter((t) => t.status === 'open').length;
+  return { week, days, unsorted, open };
+}
+
+export function findTask(ws: Workspace, week: WeekId, id: string): Task | undefined {
+  return ws.week(week).tasks.find((t) => t.id === id);
+}
+
+export function recurringFor(ws: Workspace, task: Task): Recurring | undefined {
+  return task.recurringId ? ws.recurring.find((r) => r.id === task.recurringId) : undefined;
+}
+
+export interface WrapUpPlan {
+  /** Open one-off tasks, which the person can choose to move. */
+  moving: Task[];
+  /** Open recurring tasks, which are replaced by their next occurrence instead. */
+  recurring: { task: Task; label: string; next: ISODate | null }[];
+}
+
+export function wrapUpPlan(ws: Workspace, week: WeekId): WrapUpPlan {
+  const open = ws
+    .week(week)
+    .tasks.filter((t) => t.status === 'open')
+    .sort((a, b) => (a.day ?? '9999').localeCompare(b.day ?? '9999') || a.order - b.order);
+  const lastDay = weekDays(week)[6]!;
+  return {
+    moving: open.filter((t) => !t.recurringId),
+    recurring: open
+      .filter((t) => t.recurringId)
+      .map((task) => {
+        const rule = recurringFor(ws, task);
+        return {
+          task,
+          label: rule ? shortLabel(rule.rule) : 'Recurring',
+          next: rule ? nextOccurrence(rule.rule, rule.start, lastDay) : null,
+        };
+      }),
+  };
+}
+
+export function projectName(ws: Workspace, id: string | null): string | null {
+  return id ? (ws.projects.find((p) => p.id === id)?.name ?? null) : null;
+}

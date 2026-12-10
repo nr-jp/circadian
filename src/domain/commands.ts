@@ -1,0 +1,400 @@
+/**
+ * Every change a person can make, as plain data.
+ *
+ * Commands are applied to a Workspace by `apply`, which is pure and safe to run more than once. That is what
+ * makes offline queues and conflict retries work: when a save collides with a change Claude made, the same
+ * command is simply applied again on top of the newer files. It is also the seam for a future server, where
+ * these same commands would be sent to an API instead.
+ */
+import { addDays, diffDays, weekDays, type ISODate, type WeekId } from './dates';
+import { occurrencesBetween } from './recurrence';
+import type {
+  CalendarConfig,
+  Comment,
+  EntryType,
+  Recurring,
+  RepeatRule,
+  Task,
+  TaskStatus,
+  WeekDoc,
+} from './schema';
+import { paths, Workspace } from './workspace';
+
+export type Command =
+  | { type: 'setup.init'; at: string; files: Record<string, string> }
+  | { type: 'files.write'; files: Record<string, string> }
+  | {
+      type: 'task.add';
+      week: WeekId;
+      id: string;
+      title: string;
+      day: ISODate | null;
+      projectId: string | null;
+      at: string;
+    }
+  | { type: 'task.edit'; week: WeekId; id: string; title?: string; projectId?: string | null }
+  | { type: 'task.status'; week: WeekId; id: string; status: TaskStatus; at: string }
+  | { type: 'task.move'; from: WeekId; to: WeekId; id: string; day: ISODate | null; before?: string | null }
+  | { type: 'task.comment'; week: WeekId; id: string; comment: Comment }
+  | {
+      type: 'task.repeat';
+      week: WeekId;
+      id: string;
+      recurringId: string;
+      rule: RepeatRule | null;
+      today: ISODate;
+      at: string;
+    }
+  | { type: 'week.materialize'; week: WeekId }
+  | { type: 'week.wrapUp'; from: WeekId; to: WeekId; ids: string[]; mode: WrapUpMode }
+  | {
+      type: 'inbox.confirm';
+      id: string;
+      itemType: EntryType;
+      projectId: string | null;
+      day: ISODate | null;
+      week: WeekId;
+      newId: string;
+      at: string;
+    }
+  | { type: 'inbox.dismiss'; id: string }
+  | { type: 'project.save'; id: string; name: string }
+  | { type: 'project.archive'; id: string; archived: boolean }
+  | { type: 'calendars.save'; calendars: CalendarConfig[] };
+
+export type WrapUpMode = 'unsorted' | 'sameDays';
+
+/** The files a command reads or writes. Storage loads exactly these before applying it. */
+export function pathsFor(command: Command): string[] {
+  switch (command.type) {
+    case 'setup.init':
+      return [
+        paths.meta,
+        paths.projects,
+        paths.calendars,
+        paths.inbox,
+        paths.recurring,
+        ...Object.keys(command.files),
+      ];
+    case 'files.write':
+      return Object.keys(command.files);
+    case 'task.add':
+    case 'task.edit':
+    case 'task.status':
+    case 'task.comment':
+      return [paths.week(command.week)];
+    case 'task.move':
+      return [...new Set([paths.week(command.from), paths.week(command.to)])];
+    case 'task.repeat':
+    case 'week.materialize':
+      return [paths.week(command.week), paths.recurring];
+    case 'week.wrapUp':
+      return [paths.week(command.from), paths.week(command.to), paths.recurring];
+    case 'inbox.confirm':
+      return [paths.inbox, paths.entries, paths.week(command.week)];
+    case 'inbox.dismiss':
+      return [paths.inbox];
+    case 'project.save':
+    case 'project.archive':
+      return [paths.projects];
+    case 'calendars.save':
+      return [paths.calendars];
+  }
+}
+
+const byOrder = (a: Task, b: Task) => a.order - b.order;
+const occurrenceKey = (recurringId: string, date: ISODate) => `${recurringId}@${date}`;
+
+/** Tasks planned for one day of a week, or its Unsorted list when `day` is null, in display order. */
+export function bucket(doc: WeekDoc, day: ISODate | null): Task[] {
+  return doc.tasks.filter((t) => t.day === day && t.status !== 'dropped').sort(byOrder);
+}
+
+/** Puts a task into a bucket, before `before` or at the end, and renumbers that bucket. */
+function place(doc: WeekDoc, task: Task, day: ISODate | null, before?: string | null): void {
+  const others = doc.tasks.filter((t) => t.id !== task.id);
+  const list = others.filter((t) => t.day === day).sort(byOrder);
+  const index = before ? list.findIndex((t) => t.id === before) : -1;
+  task.day = day;
+  list.splice(index < 0 ? list.length : index, 0, task);
+  list.forEach((t, i) => (t.order = i));
+  doc.tasks = [...others.filter((t) => t.day !== day), ...list];
+}
+
+function newTask(
+  fields: Pick<Task, 'id' | 'title' | 'day' | 'projectId' | 'createdAt'> & Partial<Task>,
+): Task {
+  return { status: 'open', order: 0, comments: [], moves: 0, ...fields };
+}
+
+/** Recurring occurrences that belong in this week and have not been created yet. */
+export function missingOccurrences(ws: Workspace, week: WeekId): { rule: Recurring; date: ISODate }[] {
+  const doc = ws.week(week);
+  const days = weekDays(week);
+  const made = new Set(doc.generated);
+  for (const t of doc.tasks)
+    if (t.recurringId && t.occurrence) made.add(occurrenceKey(t.recurringId, t.occurrence));
+  return ws.recurring.flatMap((rule) =>
+    occurrencesBetween(rule.rule, rule.start, days[0]!, days[6]!)
+      .filter((date) => !made.has(occurrenceKey(rule.id, date)))
+      .map((date) => ({ rule, date })),
+  );
+}
+
+function materialize(ws: Workspace, week: WeekId): void {
+  const missing = missingOccurrences(ws, week);
+  if (!missing.length) return;
+  const doc = ws.week(week);
+  for (const { rule, date } of missing) {
+    const task = newTask({
+      // A deterministic id, so two devices creating the same occurrence produce the same task.
+      id: `${rule.id}-${date}`,
+      title: rule.title,
+      day: date,
+      projectId: rule.projectId,
+      createdAt: `${date}T00:00:00.000Z`,
+      recurringId: rule.id,
+      occurrence: date,
+    });
+    place(doc, task, date);
+    doc.generated.push(occurrenceKey(rule.id, date));
+  }
+  ws.saveWeek(doc);
+}
+
+export function apply(ws: Workspace, command: Command): void {
+  switch (command.type) {
+    case 'setup.init': {
+      if (!ws.meta) ws.saveMeta({ schemaVersion: 1, createdAt: command.at });
+      if (!ws.exists(paths.projects)) ws.saveProjects([]);
+      if (!ws.exists(paths.calendars)) ws.saveCalendars([]);
+      if (!ws.exists(paths.inbox)) ws.saveInbox([]);
+      if (!ws.exists(paths.recurring)) ws.saveRecurring([]);
+      for (const [path, text] of Object.entries(command.files))
+        if (ws.text(path) !== text) ws.writeText(path, text);
+      return;
+    }
+    case 'files.write': {
+      for (const [path, text] of Object.entries(command.files))
+        if (ws.text(path) !== text) ws.writeText(path, text);
+      return;
+    }
+    case 'task.add': {
+      const doc = ws.week(command.week);
+      if (doc.tasks.some((t) => t.id === command.id)) return;
+      const task = newTask({
+        id: command.id,
+        title: command.title,
+        day: command.day,
+        projectId: command.projectId,
+        createdAt: command.at,
+      });
+      place(doc, task, command.day);
+      ws.saveWeek(doc);
+      return;
+    }
+    case 'task.edit': {
+      const doc = ws.week(command.week);
+      const task = doc.tasks.find((t) => t.id === command.id);
+      if (!task) return;
+      if (command.title !== undefined) task.title = command.title;
+      if (command.projectId !== undefined) task.projectId = command.projectId;
+      ws.saveWeek(doc);
+      return;
+    }
+    case 'task.status': {
+      const doc = ws.week(command.week);
+      const task = doc.tasks.find((t) => t.id === command.id);
+      if (!task || task.status === command.status) return;
+      task.status = command.status;
+      if (command.status === 'done') task.completedAt = command.at;
+      else delete task.completedAt;
+      ws.saveWeek(doc);
+      return;
+    }
+    case 'task.move': {
+      const from = ws.week(command.from);
+      const task = from.tasks.find((t) => t.id === command.id);
+      if (!task) return;
+      const to = command.from === command.to ? from : ws.week(command.to);
+      if (to !== from || task.day !== command.day) task.moves += 1;
+      if (to !== from) from.tasks = from.tasks.filter((t) => t.id !== task.id);
+      place(to, task, command.day, command.before);
+      ws.saveWeek(from);
+      if (to !== from) ws.saveWeek(to);
+      return;
+    }
+    case 'task.comment': {
+      const doc = ws.week(command.week);
+      const task = doc.tasks.find((t) => t.id === command.id);
+      if (!task || task.comments.some((c) => c.id === command.comment.id)) return;
+      task.comments.push(command.comment);
+      ws.saveWeek(doc);
+      return;
+    }
+    case 'task.repeat': {
+      const doc = ws.week(command.week);
+      const task = doc.tasks.find((t) => t.id === command.id);
+      if (!task) return;
+      const rules = ws.recurring;
+      const existing = rules.find((r) => r.id === task.recurringId);
+      if (!command.rule) {
+        if (!task.recurringId) return;
+        ws.saveRecurring(rules.filter((r) => r.id !== task.recurringId));
+        delete task.recurringId;
+        delete task.occurrence;
+      } else if (existing) {
+        existing.rule = command.rule;
+        existing.title = task.title;
+        existing.projectId = task.projectId;
+        ws.saveRecurring(rules);
+      } else {
+        const start = task.day ?? command.today;
+        rules.push({
+          id: command.recurringId,
+          title: task.title,
+          projectId: task.projectId,
+          rule: command.rule,
+          start,
+          createdAt: command.at,
+        });
+        task.recurringId = command.recurringId;
+        task.occurrence = start;
+        doc.generated.push(occurrenceKey(command.recurringId, start));
+        ws.saveRecurring(rules);
+      }
+      ws.saveWeek(doc);
+      materialize(ws, command.week);
+      return;
+    }
+    case 'week.materialize': {
+      materialize(ws, command.week);
+      return;
+    }
+    case 'week.wrapUp': {
+      if (command.from === command.to) return;
+      const from = ws.week(command.from);
+      const to = ws.week(command.to);
+      const shift = diffDays(weekDays(command.to)[0]!, weekDays(command.from)[0]!);
+      const chosen = new Set(command.ids);
+      for (const task of [...from.tasks].sort(byOrder)) {
+        if (task.status !== 'open') continue;
+        if (task.recurringId) {
+          // Recurring tasks do not pile up. The missed one closes and the next one arrives on its own day.
+          task.status = 'dropped';
+          task.missed = true;
+        } else if (chosen.has(task.id)) {
+          from.tasks = from.tasks.filter((t) => t.id !== task.id);
+          task.moves += 1;
+          place(to, task, command.mode === 'sameDays' && task.day ? addDays(task.day, shift) : null);
+        }
+      }
+      ws.saveWeek(from);
+      ws.saveWeek(to);
+      materialize(ws, command.to);
+      return;
+    }
+    case 'inbox.confirm': {
+      const inbox = ws.inbox;
+      const item = inbox.find((i) => i.id === command.id);
+      if (!item) return;
+      ws.saveInbox(inbox.filter((i) => i.id !== command.id));
+      if (command.itemType === 'task') {
+        const doc = ws.week(command.week);
+        if (doc.tasks.some((t) => t.id === command.newId)) return;
+        const task = newTask({
+          id: command.newId,
+          title: item.text,
+          day: command.day,
+          projectId: command.projectId,
+          createdAt: command.at,
+          captureId: item.captureId,
+        });
+        place(doc, task, command.day);
+        ws.saveWeek(doc);
+      } else {
+        const entries = ws.entries;
+        if (entries.some((e) => e.id === command.newId)) return;
+        entries.push({
+          id: command.newId,
+          type: command.itemType,
+          text: item.text,
+          projectId: command.projectId,
+          createdAt: command.at,
+          captureId: item.captureId,
+        });
+        ws.saveEntries(entries);
+      }
+      return;
+    }
+    case 'inbox.dismiss': {
+      const inbox = ws.inbox;
+      if (!inbox.some((i) => i.id === command.id)) return;
+      ws.saveInbox(inbox.filter((i) => i.id !== command.id));
+      return;
+    }
+    case 'project.save': {
+      const projects = ws.projects;
+      const name = command.name.trim();
+      if (!name) return;
+      const existing = projects.find((p) => p.id === command.id);
+      if (existing) existing.name = name;
+      else projects.push({ id: command.id, name });
+      ws.saveProjects(projects);
+      return;
+    }
+    case 'project.archive': {
+      const projects = ws.projects;
+      const project = projects.find((p) => p.id === command.id);
+      if (!project) return;
+      if (command.archived) project.archived = true;
+      else delete project.archived;
+      ws.saveProjects(projects);
+      return;
+    }
+    case 'calendars.save': {
+      ws.saveCalendars(command.calendars);
+      return;
+    }
+  }
+}
+
+/** A short commit message, so the repository history reads as a plain log of what happened. */
+export function describe(command: Command): string {
+  switch (command.type) {
+    case 'setup.init':
+      return 'Set up Circadian';
+    case 'files.write':
+      return `Update ${Object.keys(command.files).join(', ')}`;
+    case 'task.add':
+      return `Add task: ${command.title}`;
+    case 'task.edit':
+      return 'Edit task';
+    case 'task.status':
+      return command.status === 'done'
+        ? 'Complete task'
+        : command.status === 'dropped'
+          ? 'Drop task'
+          : 'Reopen task';
+    case 'task.move':
+      return command.from === command.to ? 'Move task' : `Move task to ${command.to}`;
+    case 'task.comment':
+      return 'Comment on task';
+    case 'task.repeat':
+      return command.rule ? 'Set task to repeat' : 'Stop task repeating';
+    case 'week.materialize':
+      return `Add recurring tasks to ${command.week}`;
+    case 'week.wrapUp':
+      return `Wrap up ${command.from}`;
+    case 'inbox.confirm':
+      return `Confirm ${command.itemType} from inbox`;
+    case 'inbox.dismiss':
+      return 'Dismiss inbox item';
+    case 'project.save':
+      return `Save Claude Project: ${command.name}`;
+    case 'project.archive':
+      return command.archived ? 'Archive Claude Project' : 'Restore Claude Project';
+    case 'calendars.save':
+      return 'Update calendars';
+  }
+}

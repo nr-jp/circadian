@@ -1,0 +1,247 @@
+import { describe, expect, it } from 'vitest';
+import { apply, bucket, pathsFor, type Command } from './commands';
+import { weekView, wrapUpPlan } from './selectors';
+import { Workspace, type Docs } from './workspace';
+
+const W50 = '2026-W50';
+const W51 = '2026-W51';
+const at = '2026-12-09T10:00:00.000Z';
+
+/** Applies commands the way storage does: each on a fresh workspace built from the saved files. */
+function run(docs: Docs, ...commands: Command[]): Docs {
+  let current = { ...docs };
+  for (const command of commands) {
+    const ws = new Workspace(current);
+    apply(ws, command);
+    const changes = ws.changes();
+    for (const path of Object.keys(changes)) expect(pathsFor(command)).toContain(path);
+    current = { ...current, ...changes };
+  }
+  return current;
+}
+
+const add = (id: string, day: string | null, week = W50): Command => ({
+  type: 'task.add',
+  week,
+  id,
+  title: `Task ${id}`,
+  day,
+  projectId: null,
+  at,
+});
+
+describe('tasks', () => {
+  it('adds tasks in order and ignores a repeat of the same command', () => {
+    const docs = run(
+      {},
+      add('a', '2026-12-09'),
+      add('b', '2026-12-09'),
+      add('a', '2026-12-09'),
+      add('c', null),
+    );
+    const view = weekView(new Workspace(docs), W50);
+    expect(view.days[2]!.tasks.map((t) => t.id)).toEqual(['a', 'b']);
+    expect(view.unsorted.map((t) => t.id)).toEqual(['c']);
+  });
+
+  it('reorders within a day and moves between days', () => {
+    let docs = run({}, add('a', '2026-12-09'), add('b', '2026-12-09'), add('c', '2026-12-09'));
+    docs = run(docs, { type: 'task.move', from: W50, to: W50, id: 'c', day: '2026-12-09', before: 'a' });
+    expect(bucket(new Workspace(docs).week(W50), '2026-12-09').map((t) => t.id)).toEqual(['c', 'a', 'b']);
+    docs = run(docs, { type: 'task.move', from: W50, to: W50, id: 'a', day: '2026-12-10' });
+    const ws = new Workspace(docs);
+    expect(bucket(ws.week(W50), '2026-12-10').map((t) => t.id)).toEqual(['a']);
+    expect(ws.week(W50).tasks.find((t) => t.id === 'a')!.moves).toBe(1);
+    expect(ws.week(W50).tasks.find((t) => t.id === 'c')!.moves).toBe(0);
+  });
+
+  it('moves a task to another week', () => {
+    const docs = run({}, add('a', '2026-12-09'), {
+      type: 'task.move',
+      from: W50,
+      to: W51,
+      id: 'a',
+      day: null,
+    });
+    const ws = new Workspace(docs);
+    expect(ws.week(W50).tasks).toHaveLength(0);
+    expect(weekView(ws, W51).unsorted.map((t) => t.id)).toEqual(['a']);
+  });
+
+  it('tracks progress per day', () => {
+    const docs = run({}, add('a', '2026-12-09'), add('b', '2026-12-09'), {
+      type: 'task.status',
+      week: W50,
+      id: 'a',
+      status: 'done',
+      at,
+    });
+    expect(weekView(new Workspace(docs), W50).days[2]!.progress).toBe(0.5);
+  });
+});
+
+describe('recurring tasks', () => {
+  const weekly: Command = {
+    type: 'task.repeat',
+    week: W50,
+    id: 'a',
+    recurringId: 'r1',
+    rule: { every: 1, unit: 'week', weekdays: [], ends: { type: 'never' } },
+    today: '2026-12-09',
+    at,
+  };
+
+  it('creates the next occurrence on its own day, once', () => {
+    let docs = run({}, add('a', '2026-12-10'), weekly);
+    docs = run(docs, { type: 'week.materialize', week: W51 }, { type: 'week.materialize', week: W51 });
+    const thursday = weekView(new Workspace(docs), W51).days[3]!;
+    expect(thursday.tasks).toHaveLength(1);
+    expect(thursday.tasks[0]!.title).toBe('Task a');
+  });
+
+  it('does not bring back an occurrence that was moved away or dropped', () => {
+    let docs = run({}, add('a', '2026-12-10'), weekly, { type: 'week.materialize', week: W51 });
+    const id = new Workspace(docs).week(W51).tasks[0]!.id;
+    docs = run(
+      docs,
+      { type: 'task.move', from: W51, to: '2026-W52', id, day: null },
+      { type: 'week.materialize', week: W51 },
+    );
+    expect(new Workspace(docs).week(W51).tasks).toHaveLength(0);
+  });
+
+  it('stops repeating when the rule is removed', () => {
+    const docs = run(
+      {},
+      add('a', '2026-12-10'),
+      weekly,
+      { ...weekly, rule: null },
+      { type: 'week.materialize', week: W51 },
+    );
+    const ws = new Workspace(docs);
+    expect(ws.recurring).toHaveLength(0);
+    expect(ws.week(W51).tasks).toHaveLength(0);
+  });
+});
+
+describe('week wrap-up', () => {
+  const setup = () =>
+    run(
+      {},
+      add('a', '2026-12-09'),
+      add('b', '2026-12-10'),
+      add('c', null),
+      add('d', '2026-12-08'),
+      { type: 'task.status', week: W50, id: 'd', status: 'done', at },
+      add('r', '2026-12-11'),
+      {
+        type: 'task.repeat',
+        week: W50,
+        id: 'r',
+        recurringId: 'r1',
+        rule: { every: 1, unit: 'week', weekdays: [], ends: { type: 'never' } },
+        today: '2026-12-09',
+        at,
+      },
+    );
+
+  it('plans one-off and recurring tasks separately', () => {
+    const plan = wrapUpPlan(new Workspace(setup()), W50);
+    expect(plan.moving.map((t) => t.id)).toEqual(['a', 'b', 'c']);
+    expect(plan.recurring.map((r) => [r.task.id, r.label, r.next])).toEqual([['r', 'Weekly', '2026-12-18']]);
+  });
+
+  it('moves chosen tasks to Unsorted and puts recurring ones on their own day', () => {
+    const docs = run(setup(), { type: 'week.wrapUp', from: W50, to: W51, ids: ['a', 'c'], mode: 'unsorted' });
+    const ws = new Workspace(docs);
+    const next = weekView(ws, W51);
+    expect(next.unsorted.map((t) => t.id)).toEqual(['a', 'c']);
+    expect(next.days[4]!.tasks.map((t) => t.title)).toEqual(['Task r']);
+    const left = ws.week(W50).tasks;
+    expect(left.find((t) => t.id === 'b')!.status).toBe('open'); // not chosen, stays behind
+    expect(left.find((t) => t.id === 'r')).toMatchObject({ status: 'dropped', missed: true });
+  });
+
+  it('can keep each task on its weekday', () => {
+    const docs = run(setup(), {
+      type: 'week.wrapUp',
+      from: W50,
+      to: W51,
+      ids: ['a', 'b', 'c'],
+      mode: 'sameDays',
+    });
+    const next = weekView(new Workspace(docs), W51);
+    expect(next.days[2]!.tasks.map((t) => t.id)).toEqual(['a']);
+    expect(next.days[3]!.tasks.map((t) => t.id)).toEqual(['b']);
+    expect(next.unsorted.map((t) => t.id)).toEqual(['c']);
+  });
+});
+
+describe('inbox', () => {
+  const inbox = JSON.stringify([
+    {
+      id: 'i1',
+      type: 'task',
+      text: 'Chase the SOW',
+      projectId: 'work',
+      day: '2026-12-10',
+      captureId: 'c1',
+      createdAt: at,
+    },
+    {
+      id: 'i2',
+      type: 'idea',
+      text: 'Let people skip the tour',
+      projectId: 'bloom',
+      day: null,
+      createdAt: at,
+    },
+    { broken: true },
+  ]);
+
+  it('drops unreadable items instead of failing', () => {
+    expect(new Workspace({ 'inbox.json': inbox }).inbox.map((i) => i.id)).toEqual(['i1', 'i2']);
+  });
+
+  it('turns a confirmed task into a task and anything else into an entry', () => {
+    const docs = run(
+      { 'inbox.json': inbox },
+      {
+        type: 'inbox.confirm',
+        id: 'i1',
+        itemType: 'task',
+        projectId: 'work',
+        day: '2026-12-10',
+        week: W50,
+        newId: 't1',
+        at,
+      },
+      {
+        type: 'inbox.confirm',
+        id: 'i2',
+        itemType: 'idea',
+        projectId: 'family',
+        day: null,
+        week: W50,
+        newId: 'e1',
+        at,
+      },
+      {
+        type: 'inbox.confirm',
+        id: 'i1',
+        itemType: 'task',
+        projectId: 'work',
+        day: '2026-12-10',
+        week: W50,
+        newId: 't1',
+        at,
+      },
+    );
+    const ws = new Workspace(docs);
+    expect(ws.inbox).toHaveLength(0);
+    expect(weekView(ws, W50).days[3]!.tasks).toMatchObject([
+      { id: 't1', title: 'Chase the SOW', captureId: 'c1' },
+    ]);
+    expect(ws.entries).toMatchObject([{ id: 'e1', type: 'idea', projectId: 'family' }]);
+  });
+});
