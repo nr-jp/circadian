@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { apply, bucket, pathsFor, type Command } from './commands';
-import { captureOutcomes, weekView, wrapUpPlan } from './selectors';
+import {
+  agentsInUse,
+  byOwner,
+  captureOutcomes,
+  handOffState,
+  lastReport,
+  weekView,
+  wrapUpPlan,
+} from './selectors';
 import { Workspace, type Docs } from './workspace';
 
 const W50 = '2026-W50';
@@ -425,6 +433,107 @@ describe('handing tasks to agents', () => {
       { type: 'week.materialize', week: W51 },
     );
     expect(new Workspace(docs).week(W51).tasks[0]!.assignee).toBe('dot');
+  });
+
+  it('hands a task off with a day and instructions in one step, and is safe to repeat', () => {
+    const note = { id: 'n1', author: 'you', text: 'One page max.', at };
+    const hand: Command = {
+      type: 'task.handOff',
+      week: W50,
+      id: 'a',
+      assignee: 'dot',
+      day: '2026-12-11',
+      note,
+      at,
+    };
+    const docs = run({}, add('a', '2026-12-09'), add('b', '2026-12-11'), hand, hand);
+    const task = new Workspace(docs).week(W50).tasks.find((t) => t.id === 'a')!;
+    expect(task).toMatchObject({
+      assignee: 'dot',
+      assignedAt: at,
+      day: '2026-12-11',
+      moves: 1,
+      comments: [note],
+    });
+    expect(bucket(new Workspace(docs).week(W50), '2026-12-11').map((t) => t.id)).toEqual(['b', 'a']);
+  });
+
+  it('hands off without instructions and keeps a recurring task with that agent', () => {
+    const docs = run({}, add('a', '2026-12-10'), weekly, {
+      type: 'task.handOff',
+      week: W50,
+      id: 'a',
+      assignee: 'claude',
+      day: '2026-12-10',
+      at,
+    });
+    const ws = new Workspace(docs);
+    expect(ws.week(W50).tasks[0]).toMatchObject({ assignee: 'claude', moves: 0, comments: [] });
+    expect(ws.recurring[0]!.assignee).toBe('claude');
+  });
+
+  it('reads where a handed-off task stands from who spoke last', () => {
+    const say = (id: string, author: string): Command => ({
+      type: 'task.comment',
+      week: W50,
+      id: 'a',
+      comment: { id, author, text: id, at },
+    });
+    const state = (docs: Docs) => handOffState(new Workspace(docs).week(W50).tasks[0]!);
+    let docs = run({}, add('a', '2026-12-09'), { type: 'task.assign', week: W50, id: 'a', assignee: 'dot' });
+    expect(state(docs)).toBe('new');
+    docs = run(docs, say('m1', 'you'));
+    expect(state(docs)).toBe('new');
+    docs = run(docs, say('m2', 'dot'));
+    expect(state(docs)).toBe('needsYou');
+    docs = run(docs, say('m3', 'claude'));
+    expect(state(docs)).toBe('needsYou');
+    docs = run(docs, say('m4', 'you'));
+    expect(state(docs)).toBe('working');
+    docs = run(docs, { type: 'task.status', week: W50, id: 'a', status: 'done', at });
+    expect(state(docs)).toBe('done');
+  });
+
+  it('ignores what an agent said before the task was handed to it', () => {
+    const early = { id: 'm0', author: 'claude', text: 'Moved from your voice note.', at };
+    const later = '2026-12-10T09:00:00.000Z';
+    let docs = run(
+      {},
+      add('a', '2026-12-09'),
+      { type: 'task.comment', week: W50, id: 'a', comment: early },
+      { type: 'task.assign', week: W50, id: 'a', assignee: 'claude', at: later },
+    );
+    const task = () => new Workspace(docs).week(W50).tasks[0]!;
+    expect(task().assignedAt).toBe(later);
+    expect(handOffState(task())).toBe('new');
+    expect(lastReport(task())).toBeUndefined();
+    // Agents write times with their own offset; this one is an hour after the hand-off.
+    const report = {
+      id: 'm1',
+      author: 'claude',
+      text: 'Done. One thing to check.',
+      at: '2026-12-10T05:00:00-05:00',
+    };
+    docs = run(docs, { type: 'task.comment', week: W50, id: 'a', comment: report });
+    expect(handOffState(task())).toBe('needsYou');
+    expect(lastReport(task())).toEqual(report);
+    docs = run(docs, { type: 'task.assign', week: W50, id: 'a', assignee: null, at: later });
+    expect(task().assignedAt).toBeUndefined();
+  });
+
+  it('splits a list by owner and knows when agents are in use', () => {
+    const empty = run({}, add('a', '2026-12-09'), add('b', '2026-12-09'));
+    expect(agentsInUse(new Workspace(empty), [W50])).toBe(false);
+    const docs = run(empty, { type: 'task.assign', week: W50, id: 'b', assignee: 'claude' });
+    const ws = new Workspace(docs);
+    const split = byOwner(weekView(ws, W50).days[2]!.tasks);
+    expect(split.mine.map((t) => t.id)).toEqual(['a']);
+    expect(split.handed.map((t) => t.id)).toEqual(['b']);
+    expect(agentsInUse(ws, [W50])).toBe(true);
+    expect(agentsInUse(ws, [W51])).toBe(false);
+    // An agent that is not on the list does not count.
+    const stranger = run(empty, { type: 'task.assign', week: W50, id: 'b', assignee: 'ghost' });
+    expect(agentsInUse(new Workspace(stranger), [W50])).toBe(false);
   });
 
   it('carries an assignee from a voice note through to the task', () => {

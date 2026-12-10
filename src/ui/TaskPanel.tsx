@@ -1,6 +1,6 @@
 /** One task: rename it, move it, make it repeat, comment on it. Opens beside the week on wide screens. */
 import { useEffect, useState, type FormEvent } from 'react';
-import { comment, dropTask, moveTask, setDone } from '../app/actions';
+import { assign, comment, dropTask, moveTask, setDone } from '../app/actions';
 import { useApp, useData, useDispatch } from '../app/context';
 import { href, navigate } from '../app/router';
 import {
@@ -88,7 +88,7 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
           <AgentSelect
             value={task.assignee ?? null}
             agents={view.agents}
-            onChange={(assignee) => dispatch({ type: 'task.assign', week, id: task.id, assignee })}
+            onChange={(assignee) => assign(dispatch, week, task.id, assignee)}
           />
           {task.moves >= 2 && <Chip>Moved {task.moves} times</Chip>}
           {task.createdAt && <Chip>Created {formatStamp(task.createdAt)}</Chip>}

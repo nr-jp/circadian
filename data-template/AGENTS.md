@@ -57,7 +57,15 @@ digits. Never reuse an id.
 ### `captures/YYYY-MM.json`: the capture log
 
 ```json
-[{ "id": "c8f3k2m9xq", "at": "2026-12-09T18:02:00-05:00", "text": "Circadian, Thursday chase the SOW. And a baby name idea.", "source": "claude", "conversationUrl": "https://claude.ai/chat/..." }]
+[
+  {
+    "id": "c8f3k2m9xq",
+    "at": "2026-12-09T18:02:00-05:00",
+    "text": "Circadian, Thursday chase the SOW. And a baby name idea.",
+    "source": "claude",
+    "conversationUrl": "https://claude.ai/chat/..."
+  }
+]
 ```
 
 `conversationUrl` is the link to the conversation the note was said in. Include it only if you can actually
@@ -68,7 +76,15 @@ field out otherwise.
 
 ```json
 [
-  { "id": "i4n7p1z8wd", "type": "task", "text": "Chase the SOW", "projectId": "work", "day": "2026-12-10", "captureId": "c8f3k2m9xq", "createdAt": "2026-12-09T18:02:10-05:00" }
+  {
+    "id": "i4n7p1z8wd",
+    "type": "task",
+    "text": "Chase the SOW",
+    "projectId": "work",
+    "day": "2026-12-10",
+    "captureId": "c8f3k2m9xq",
+    "createdAt": "2026-12-09T18:02:10-05:00"
+  }
 ]
 ```
 
@@ -89,7 +105,10 @@ field out otherwise.
 ### `config/agents.json`: the agents the person hands work to
 
 ```json
-[{ "id": "claude", "name": "Claude" }, { "id": "dot", "name": "Dot" }]
+[
+  { "id": "claude", "name": "Claude" },
+  { "id": "dot", "name": "Dot" }
+]
 ```
 
 If the file is missing, the only agent is `claude`. The app manages this list. Read only.
@@ -104,9 +123,23 @@ with that `projectId` are your context: its open tasks, its entries, and the voi
   "week": "2026-W50",
   "tasks": [
     {
-      "id": "t5h2k9a1bc", "title": "Chase the SOW open questions", "status": "open", "day": "2026-12-09",
-      "order": 0, "projectId": "work", "createdAt": "2026-12-02T08:14:00-05:00", "moves": 3,
-      "comments": [{ "id": "m1", "author": "claude", "text": "Moved to Wednesday from your voice note.", "at": "2026-12-08T09:00:00-05:00", "captureId": "c8f3k2m9xq" }]
+      "id": "t5h2k9a1bc",
+      "title": "Chase the SOW open questions",
+      "status": "open",
+      "day": "2026-12-09",
+      "order": 0,
+      "projectId": "work",
+      "createdAt": "2026-12-02T08:14:00-05:00",
+      "moves": 3,
+      "comments": [
+        {
+          "id": "m1",
+          "author": "claude",
+          "text": "Moved to Wednesday from your voice note.",
+          "at": "2026-12-08T09:00:00-05:00",
+          "captureId": "c8f3k2m9xq"
+        }
+      ]
     }
   ],
   "generated": []
@@ -118,6 +151,8 @@ with that `projectId` are your context: its open tasks, its entries, and the voi
 - `status`: `open`, `done` (also set `completedAt`) or `dropped`.
 - `assignee`: the `id` of the agent the task is handed to. Absent means it is the person's own. Do not hand
   tasks to yourself or to other agents; the person decides that.
+- `assignedAt`: when the app handed the task over. Leave it as you find it. Comments the person wrote at or
+  after that time are their instructions for the task, so read them before you start.
 - `order` sorts tasks within a day. To add at the end, use one more than the highest in that day.
 - To move a task to a day in another week, remove it from one file and add it to the other, in one commit,
   and add 1 to `moves`.
@@ -128,7 +163,16 @@ with that `projectId` are your context: its open tasks, its entries, and the voi
 ### `entries.json`: notes, decisions and references
 
 ```json
-[{ "id": "e2q8r5t7yu", "type": "note", "text": "Let people skip the tour", "projectId": "bloom", "createdAt": "2026-12-09T18:02:10-05:00", "captureId": "c8f3k2m9xq" }]
+[
+  {
+    "id": "e2q8r5t7yu",
+    "type": "note",
+    "text": "Let people skip the tour",
+    "projectId": "bloom",
+    "createdAt": "2026-12-09T18:02:10-05:00",
+    "captureId": "c8f3k2m9xq"
+  }
+]
 ```
 
 The app writes these when the person confirms an inbox item. Read them for context.
@@ -136,7 +180,17 @@ The app writes these when the person confirms an inbox item. Read them for conte
 ### `links.json`: conversations and artifacts in Claude
 
 ```json
-[{ "id": "l7w3x9c2vb", "kind": "artifact", "title": "SOW open questions, one page", "url": "https://claude.ai/artifact/...", "projectId": "work", "createdAt": "2026-12-09T18:05:00-05:00", "captureId": "c8f3k2m9xq" }]
+[
+  {
+    "id": "l7w3x9c2vb",
+    "kind": "artifact",
+    "title": "SOW open questions, one page",
+    "url": "https://claude.ai/artifact/...",
+    "projectId": "work",
+    "createdAt": "2026-12-09T18:05:00-05:00",
+    "captureId": "c8f3k2m9xq"
+  }
+]
 ```
 
 Each Claude Project page in the app has an "In Claude" section that lists these. Add one, directly and

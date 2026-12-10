@@ -37,7 +37,17 @@ export type Command =
   | { type: 'task.edit'; week: WeekId; id: string; title?: string; projectId?: string | null }
   | { type: 'task.status'; week: WeekId; id: string; status: TaskStatus; at: string }
   | { type: 'task.move'; from: WeekId; to: WeekId; id: string; day: ISODate | null; before?: string | null }
-  | { type: 'task.assign'; week: WeekId; id: string; assignee: string | null }
+  | { type: 'task.assign'; week: WeekId; id: string; assignee: string | null; at?: string }
+  | {
+      /** Hands a task to an agent in one step: who, which day, and what the person wants them to know. */
+      type: 'task.handOff';
+      week: WeekId;
+      id: string;
+      assignee: string;
+      day: ISODate | null;
+      note?: Comment;
+      at: string;
+    }
   | { type: 'task.comment'; week: WeekId; id: string; comment: Comment }
   | { type: 'task.commentEdit'; week: WeekId; id: string; commentId: string; text: string; at: string }
   | { type: 'task.commentDelete'; week: WeekId; id: string; commentId: string }
@@ -98,6 +108,7 @@ export function pathsFor(command: Command): string[] {
     case 'task.move':
       return [...new Set([paths.week(command.from), paths.week(command.to)])];
     case 'task.assign':
+    case 'task.handOff':
     case 'task.repeat':
     case 'week.materialize':
       return [paths.week(command.week), paths.recurring];
@@ -182,6 +193,25 @@ function materialize(ws: Workspace, week: WeekId): void {
   ws.saveWeek(doc);
 }
 
+/**
+ * Sets who does a task, and when it changed hands, so what an agent says afterwards can be told apart from
+ * what was said before. A recurring task stays with the same agent from one occurrence to the next.
+ */
+function setAssignee(ws: Workspace, task: Task, assignee: string | null, at?: string): void {
+  if ((task.assignee ?? null) !== assignee) {
+    if (assignee && at) task.assignedAt = at;
+    else delete task.assignedAt;
+  }
+  if (assignee) task.assignee = assignee;
+  else delete task.assignee;
+  const rules = ws.recurring;
+  const rule = rules.find((r) => r.id === task.recurringId);
+  if (!rule || (rule.assignee ?? null) === assignee) return;
+  if (assignee) rule.assignee = assignee;
+  else delete rule.assignee;
+  ws.saveRecurring(rules);
+}
+
 export function apply(ws: Workspace, command: Command): void {
   switch (command.type) {
     case 'setup.init': {
@@ -256,17 +286,22 @@ export function apply(ws: Workspace, command: Command): void {
       const doc = ws.week(command.week);
       const task = doc.tasks.find((t) => t.id === command.id);
       if (!task || (task.assignee ?? null) === command.assignee) return;
-      if (command.assignee) task.assignee = command.assignee;
-      else delete task.assignee;
+      setAssignee(ws, task, command.assignee, command.at);
       ws.saveWeek(doc);
-      // A recurring task stays with the same agent from one occurrence to the next.
-      const rules = ws.recurring;
-      const rule = rules.find((r) => r.id === task.recurringId);
-      if (rule) {
-        if (command.assignee) rule.assignee = command.assignee;
-        else delete rule.assignee;
-        ws.saveRecurring(rules);
+      return;
+    }
+    case 'task.handOff': {
+      const doc = ws.week(command.week);
+      const task = doc.tasks.find((t) => t.id === command.id);
+      if (!task) return;
+      if (task.day !== command.day) {
+        task.moves += 1;
+        place(doc, task, command.day);
       }
+      const note = command.note;
+      if (note && !task.comments.some((c) => c.id === note.id)) task.comments.push(note);
+      setAssignee(ws, task, command.assignee, command.at);
+      ws.saveWeek(doc);
       return;
     }
     case 'task.commentEdit': {
@@ -369,7 +404,7 @@ export function apply(ws: Workspace, command: Command): void {
           projectId: command.projectId,
           createdAt: command.at,
           captureId: item.captureId,
-          ...(command.assignee ? { assignee: command.assignee } : {}),
+          ...(command.assignee ? { assignee: command.assignee, assignedAt: command.at } : {}),
         });
         place(doc, task, command.day);
         ws.saveWeek(doc);
@@ -466,6 +501,8 @@ export function describe(command: Command): string {
       return command.from === command.to ? 'Move task' : `Move task to ${command.to}`;
     case 'task.assign':
       return command.assignee ? `Hand task to ${command.assignee}` : 'Take task back';
+    case 'task.handOff':
+      return `Hand task to ${command.assignee}`;
     case 'task.comment':
       return 'Comment on task';
     case 'task.commentEdit':

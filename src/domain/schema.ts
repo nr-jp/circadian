@@ -70,6 +70,8 @@ const task = z.object({
   captureId: z.string().optional(),
   /** The agent this task is handed to, by its id in config/agents.json. Absent means it is the person's own. */
   assignee: agentId.optional().catch(undefined),
+  /** When the app handed the task over. Absent when an agent wrote the hand-off itself. */
+  assignedAt: z.string().optional().catch(undefined),
 });
 export type Task = z.output<typeof task>;
 export type TaskStatus = Task['status'];

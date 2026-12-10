@@ -1,4 +1,7 @@
-/** The week board: Unsorted on top, then a section per day. Tasks drag between them. */
+/**
+ * The week board: Unsorted on top, then a section per day. Tasks drag between them, and on wide screens onto
+ * the agent lane beside each day.
+ */
 import {
   closestCenter,
   DndContext,
@@ -21,8 +24,9 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
-import { addTask, moveTask, setDone, type Dispatch } from '../app/actions';
+import { addTask, assign, handOff, moveTask, setDone, type Dispatch } from '../app/actions';
 import { useApp, useData, useDispatch } from '../app/context';
+import { useMediaQuery } from '../app/media';
 import { href } from '../app/router';
 import { missingOccurrences } from '../domain/commands';
 import {
@@ -36,12 +40,14 @@ import {
   weekIdOf,
   weekNumber,
   type ISODate,
+  type Weekday,
   type WeekId,
 } from '../domain/dates';
 import { shortLabel } from '../domain/recurrence';
 import type { CalendarEvent, Task } from '../domain/schema';
-import { weekView, wrapUpPlan, type DayView } from '../domain/selectors';
+import { agentName, agentsInUse, byOwner, weekView, wrapUpPlan, type DayView } from '../domain/selectors';
 import { paths, type Workspace } from '../domain/workspace';
+import { AgentLane, isLaneId, laneDay, laneId, LANE_QUERY, LaneCount } from './AgentLane';
 import { Arc } from './Arc';
 import {
   AgentSelect,
@@ -66,9 +72,14 @@ function focusAddField(input: HTMLInputElement | null): void {
 const UNSORTED = 'bucket:unsorted';
 const bucketId = (day: ISODate | null) => (day ? `bucket:${day}` : UNSORTED);
 
-/** Prefer the row under the pointer, then the list under it, then whatever is nearest (for keyboards). */
+/**
+ * Prefer the agent lane under the pointer (it lies over the rows when open), then the row, then the list, then
+ * whatever is nearest (for keyboards).
+ */
 const collision: CollisionDetection = (args) => {
   const hits = pointerWithin(args);
+  const lanes = hits.filter((hit) => isLaneId(String(hit.id)));
+  if (lanes.length) return lanes;
   const rows = hits.filter((hit) => !String(hit.id).includes(':'));
   return rows.length ? rows : hits.length ? hits : closestCenter(args);
 };
@@ -78,6 +89,8 @@ interface RowContext {
   today: ISODate;
   view: Workspace;
   dispatch: Dispatch;
+  /** A task dropped on an agent lane that is still waiting for its agent, shown faded in its old place. */
+  pendingId: string | null;
 }
 
 export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
@@ -85,7 +98,19 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
   const dispatch = useDispatch();
   const todayIndex = useTodayIndex();
   const current = weekIdOf(today);
-  const data = useData([paths.week(week), paths.recurring, paths.projects, paths.events, paths.agents]);
+  // The agent lane looks at this week and last to see whether agents are in use, whatever week is shown.
+  const recent = [...new Set([week, current, shiftWeek(current, -1)])];
+  const data = useData([
+    ...recent.map(paths.week),
+    paths.recurring,
+    paths.projects,
+    paths.events,
+    paths.agents,
+  ]);
+  const wide = useMediaQuery(LANE_QUERY);
+  const [laneOpen, setLaneOpen] = useState<string | null>(null);
+  const [handoff, setHandoff] = useState<{ id: string; day: ISODate | null } | null>(null);
+  const [lastAgent, setLastAgent] = useState<string | null>(null);
   const [wrapping, setWrapping] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
   const [shown, setShown] = useState<Record<ISODate, boolean>>({});
@@ -122,8 +147,67 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
   const isPast = week < current;
   const wrapTarget = isPast ? current : shiftWeek(week, 1);
   const showBanner = left > 0 && (isPast || (week === current && todayIndex >= 4));
-  const context: RowContext = { week, today, view: workspace, dispatch };
   const allTasks = [...view.unsorted, ...view.days.flatMap((day) => day.tasks)];
+  const lanes = wide && agentsInUse(workspace, recent);
+  const pending = lanes ? handoff : null;
+  const context: RowContext = { week, today, view: workspace, dispatch, pendingId: pending?.id ?? null };
+  const nameOf = (agentId: string) => agentName(workspace, agentId);
+
+  /** With lanes on, a section lists only the person's own tasks; the rest sit in its lane. */
+  const laneParts = (
+    day: ISODate | null,
+    weekday: Weekday,
+    place: string,
+    tasks: Task[],
+    fallback: string,
+  ) => {
+    if (!lanes) return { tasks, count: fallback as ReactNode, lane: undefined };
+    const { mine, handed } = byOwner(tasks);
+    const id = laneId(day);
+    const dropped = pending && pending.day === day ? allTasks.find((t) => t.id === pending.id) : undefined;
+    return {
+      tasks: mine,
+      count: (
+        <LaneCount
+          mine={mine}
+          handed={handed}
+          fallback={fallback}
+          nameOf={nameOf}
+          onOpen={() => setLaneOpen(id)}
+        />
+      ),
+      lane: (
+        <AgentLane
+          day={day}
+          weekday={weekday}
+          place={place}
+          week={week}
+          agents={workspace.agents}
+          handed={handed}
+          open={laneOpen === id}
+          pending={dropped ?? null}
+          lastAgent={lastAgent}
+          nameOf={nameOf}
+          onOpen={(open) => setLaneOpen(open ? id : null)}
+          onHandOff={(agentId, instructions) => {
+            if (dropped) handOff(dispatch, week, dropped.id, agentId, day, instructions);
+            setLastAgent(agentId);
+            setHandoff(null);
+            setLaneOpen(id);
+          }}
+          onCancel={() => setHandoff(null)}
+          onTakeBack={(task) => assign(dispatch, week, task.id, null)}
+        />
+      ),
+    };
+  };
+  const unsorted = laneParts(
+    null,
+    todayIndex,
+    'Unsorted',
+    view.unsorted,
+    view.unsorted.length ? `${view.unsorted.length} open` : '',
+  );
   const draggedTask = allTasks.find((task) => task.id === dragging);
   const synced = workspace.events.syncedAt;
 
@@ -134,6 +218,12 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
     const target = String(over.id);
     const task = allTasks.find((t) => t.id === id);
     if (!task) return;
+    if (isLaneId(target)) {
+      // Nothing is saved yet: the lane asks who gets it and what they should know.
+      setLaneOpen(null);
+      setHandoff({ id, day: laneDay(target) });
+      return;
+    }
     if (target === 'week:next' || target === 'week:prev') {
       moveTask(dispatch, week, id, { unsortedIn: shiftWeek(week, target === 'week:next' ? 1 : -1) });
       return;
@@ -163,7 +253,10 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
     <DndContext
       sensors={sensors}
       collisionDetection={collision}
-      onDragStart={(event) => setDragging(String(event.active.id))}
+      onDragStart={(event) => {
+        setHandoff(null);
+        setDragging(String(event.active.id));
+      }}
       onDragCancel={() => setDragging(null)}
       onDragEnd={onDragEnd}
     >
@@ -214,12 +307,23 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
         </div>
       )}
 
+      {lanes && (
+        <div className="lane-heads" aria-hidden="true">
+          <span>Mine</span>
+          <span className="lane-heads-agents">
+            <Arc size={16} day={todayIndex} />
+            Agents
+          </span>
+        </div>
+      )}
+
       <Section
         id={UNSORTED}
         title="Unsorted"
         note="No day yet. Drag onto a day when you know."
-        count={view.unsorted.length ? `${view.unsorted.length} open` : ''}
-        tasks={view.unsorted}
+        count={unsorted.count}
+        tasks={unsorted.tasks}
+        lane={unsorted.lane}
         context={context}
       >
         <AddTask
@@ -236,10 +340,20 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
           shown[day.date] === undefined
             ? day.date < today && day.open === 0 && day.done > 0
             : !shown[day.date];
+        const parts = collapsed
+          ? undefined
+          : laneParts(
+              day.date,
+              day.weekday,
+              WEEKDAY_NAMES[day.weekday],
+              day.tasks,
+              countLabel(day.open, day.done),
+            );
         return (
           <DaySection
             key={day.date}
             day={day}
+            parts={parts}
             isToday={isToday}
             collapsed={collapsed}
             onToggle={() => setShown({ ...shown, [day.date]: collapsed })}
@@ -317,8 +431,11 @@ function DaySection({
   onToggle,
   inputRef,
   context,
+  parts,
 }: {
   day: DayView;
+  /** The day's own tasks, count and agent lane when lanes are on and the day is unfolded. */
+  parts?: { tasks: Task[]; count: ReactNode; lane: ReactNode };
   isToday: boolean;
   collapsed: boolean;
   onToggle: () => void;
@@ -336,8 +453,9 @@ function DaySection({
       title={WEEKDAY_NAMES[day.weekday]}
       note={formatDayMonth(day.date)}
       badge={isToday ? 'Today' : undefined}
-      count={countLabel(day.open, day.done)}
-      tasks={collapsed ? [] : day.tasks}
+      count={parts?.count ?? countLabel(day.open, day.done)}
+      tasks={collapsed ? [] : (parts?.tasks ?? day.tasks)}
+      lane={parts?.lane}
       events={collapsed ? [] : day.events}
       context={context}
       onHeaderClick={canToggle ? onToggle : undefined}
@@ -370,8 +488,10 @@ interface SectionProps {
   title: string;
   note?: string;
   badge?: string;
-  count: string;
+  count: ReactNode;
   tasks: Task[];
+  /** The agent lane beside the tasks, on wide screens. */
+  lane?: ReactNode;
   events?: CalendarEvent[];
   context: RowContext;
   action?: ReactNode;
@@ -389,6 +509,7 @@ function Section({
   badge,
   count,
   tasks,
+  lane,
   events = [],
   context,
   action,
@@ -396,21 +517,8 @@ function Section({
   children,
 }: SectionProps) {
   const { setNodeRef, isOver } = useDroppable({ id });
-  return (
-    <section
-      ref={setNodeRef}
-      id={anchor}
-      className={`day ${className} ${isOver ? 'day-over' : ''}`}
-      aria-label={title}
-    >
-      <header className={`dh ${onHeaderClick ? 'dh-click' : ''}`} onClick={onHeaderClick}>
-        {arc}
-        <h2>{title}</h2>
-        {note && <span className="dh-note">{note}</span>}
-        {badge && <span className="dh-badge">{badge}</span>}
-        <span className="dh-count">{count}</span>
-        {action}
-      </header>
+  const body = (
+    <>
       {events.length > 0 && (
         <ul className="rows events">
           {events.map((event) => (
@@ -430,6 +538,31 @@ function Section({
         </ul>
       </SortableContext>
       {children}
+    </>
+  );
+  return (
+    <section
+      ref={setNodeRef}
+      id={anchor}
+      className={`day ${className} ${isOver ? 'day-over' : ''}`}
+      aria-label={title}
+    >
+      <header className={`dh ${onHeaderClick ? 'dh-click' : ''}`} onClick={onHeaderClick}>
+        {arc}
+        <h2>{title}</h2>
+        {note && <span className="dh-note">{note}</span>}
+        {badge && <span className="dh-badge">{badge}</span>}
+        <span className="dh-count">{count}</span>
+        {action}
+      </header>
+      {lane ? (
+        <div className="day-body">
+          <div className="day-mine">{body}</div>
+          {lane}
+        </div>
+      ) : (
+        body
+      )}
     </section>
   );
 }
@@ -440,7 +573,7 @@ function TaskRow({ task, context }: { task: Task; context: RowContext }) {
   return (
     <li
       ref={setNodeRef}
-      className={`row task-row ${isDragging ? 'row-dragging' : ''}`}
+      className={`row task-row ${isDragging || context.pendingId === task.id ? 'row-dragging' : ''}`}
       style={{ transform: CSS.Translate.toString(transform), transition }}
     >
       <button
@@ -504,7 +637,7 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
             compact
             value={task.assignee}
             agents={view.agents}
-            onChange={(assignee) => dispatch({ type: 'task.assign', week, id: task.id, assignee })}
+            onChange={(assignee) => assign(dispatch, week, task.id, assignee)}
           />
         )}
         {comments > 0 && (

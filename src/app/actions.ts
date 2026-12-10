@@ -51,6 +51,33 @@ export function comment(dispatch: Dispatch, week: WeekId, id: string, text: stri
     });
 }
 
+/** Hands a task to an agent, or takes it back with `null`. */
+export function assign(dispatch: Dispatch, week: WeekId, id: string, assignee: string | null): void {
+  dispatch({ type: 'task.assign', week, id, assignee, at: now() });
+}
+
+/** Hands a task to an agent. Instructions, if any, are saved as a comment so every agent reads them. */
+export function handOff(
+  dispatch: Dispatch,
+  week: WeekId,
+  id: string,
+  assignee: string,
+  day: ISODate | null,
+  instructions = '',
+): void {
+  const text = instructions.trim();
+  const at = now();
+  dispatch({
+    type: 'task.handOff',
+    week,
+    id,
+    assignee,
+    day,
+    at,
+    ...(text ? { note: { id: newId(), author: 'you', text, at } } : {}),
+  });
+}
+
 export function confirmInbox(
   dispatch: Dispatch,
   item: InboxItem,
