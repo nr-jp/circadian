@@ -157,6 +157,30 @@ export async function seedDemo(store: DocumentStore, today: ISODate): Promise<vo
     }),
   );
 
+  // An earlier note that is already sorted, and a task handed to an agent, so both states show.
+  const dayBefore = new Date(Date.now() - 26 * 3_600_000).toISOString();
+  ws.writeText(
+    paths.captures(monthOf(today)),
+    serialize([
+      ...ws.captures(monthOf(today)),
+      {
+        id: 'demo-capture-0',
+        at: dayBefore,
+        text: 'Circadian, book the car in for a service this week. And have Claude read up on local-first sync.',
+        source: 'claude',
+      },
+    ]),
+  );
+  const doc = ws.week(week);
+  for (const task of doc.tasks) {
+    if (task.title === 'Book the car in for a service') task.captureId = 'demo-capture-0';
+    if (task.title === 'Read up on local-first sync') {
+      task.captureId = 'demo-capture-0';
+      task.assignee = 'claude';
+    }
+  }
+  ws.saveWeek(doc);
+
   const changes = ws.changes();
   await store.transact(Object.keys(changes), () => changes, 'Add sample data');
 }

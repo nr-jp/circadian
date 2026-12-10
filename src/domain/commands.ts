@@ -9,6 +9,7 @@
 import { addDays, diffDays, weekDays, type ISODate, type WeekId } from './dates';
 import { occurrencesBetween } from './recurrence';
 import type {
+  Agent,
   CalendarConfig,
   ClaudeLink,
   Comment,
@@ -36,6 +37,7 @@ export type Command =
   | { type: 'task.edit'; week: WeekId; id: string; title?: string; projectId?: string | null }
   | { type: 'task.status'; week: WeekId; id: string; status: TaskStatus; at: string }
   | { type: 'task.move'; from: WeekId; to: WeekId; id: string; day: ISODate | null; before?: string | null }
+  | { type: 'task.assign'; week: WeekId; id: string; assignee: string | null }
   | { type: 'task.comment'; week: WeekId; id: string; comment: Comment }
   | { type: 'task.commentEdit'; week: WeekId; id: string; commentId: string; text: string; at: string }
   | { type: 'task.commentDelete'; week: WeekId; id: string; commentId: string }
@@ -56,6 +58,7 @@ export type Command =
       itemType: EntryType;
       projectId: string | null;
       day: ISODate | null;
+      assignee?: string | null;
       week: WeekId;
       newId: string;
       at: string;
@@ -63,6 +66,7 @@ export type Command =
   | { type: 'inbox.dismiss'; id: string }
   | { type: 'project.save'; id: string; name: string }
   | { type: 'project.archive'; id: string; archived: boolean }
+  | { type: 'agents.save'; agents: Agent[] }
   | { type: 'project.link'; id: string; claudeUrl: string | null }
   | { type: 'link.add'; link: ClaudeLink }
   | { type: 'link.remove'; id: string }
@@ -93,6 +97,7 @@ export function pathsFor(command: Command): string[] {
       return [paths.week(command.week)];
     case 'task.move':
       return [...new Set([paths.week(command.from), paths.week(command.to)])];
+    case 'task.assign':
     case 'task.repeat':
     case 'week.materialize':
       return [paths.week(command.week), paths.recurring];
@@ -109,6 +114,8 @@ export function pathsFor(command: Command): string[] {
     case 'link.add':
     case 'link.remove':
       return [paths.links];
+    case 'agents.save':
+      return [paths.agents];
     case 'calendars.save':
       return [paths.calendars];
   }
@@ -167,6 +174,7 @@ function materialize(ws: Workspace, week: WeekId): void {
       createdAt: `${date}T00:00:00.000Z`,
       recurringId: rule.id,
       occurrence: date,
+      ...(rule.assignee ? { assignee: rule.assignee } : {}),
     });
     place(doc, task, date);
     doc.generated.push(occurrenceKey(rule.id, date));
@@ -244,6 +252,23 @@ export function apply(ws: Workspace, command: Command): void {
       ws.saveWeek(doc);
       return;
     }
+    case 'task.assign': {
+      const doc = ws.week(command.week);
+      const task = doc.tasks.find((t) => t.id === command.id);
+      if (!task || (task.assignee ?? null) === command.assignee) return;
+      if (command.assignee) task.assignee = command.assignee;
+      else delete task.assignee;
+      ws.saveWeek(doc);
+      // A recurring task stays with the same agent from one occurrence to the next.
+      const rules = ws.recurring;
+      const rule = rules.find((r) => r.id === task.recurringId);
+      if (rule) {
+        if (command.assignee) rule.assignee = command.assignee;
+        else delete rule.assignee;
+        ws.saveRecurring(rules);
+      }
+      return;
+    }
     case 'task.commentEdit': {
       const doc = ws.week(command.week);
       const found = doc.tasks
@@ -279,6 +304,8 @@ export function apply(ws: Workspace, command: Command): void {
         existing.rule = command.rule;
         existing.title = task.title;
         existing.projectId = task.projectId;
+        if (task.assignee) existing.assignee = task.assignee;
+        else delete existing.assignee;
         ws.saveRecurring(rules);
       } else {
         const start = task.day ?? command.today;
@@ -289,6 +316,7 @@ export function apply(ws: Workspace, command: Command): void {
           rule: command.rule,
           start,
           createdAt: command.at,
+          ...(task.assignee ? { assignee: task.assignee } : {}),
         });
         task.recurringId = command.recurringId;
         task.occurrence = start;
@@ -341,6 +369,7 @@ export function apply(ws: Workspace, command: Command): void {
           projectId: command.projectId,
           createdAt: command.at,
           captureId: item.captureId,
+          ...(command.assignee ? { assignee: command.assignee } : {}),
         });
         place(doc, task, command.day);
         ws.saveWeek(doc);
@@ -405,6 +434,10 @@ export function apply(ws: Workspace, command: Command): void {
       ws.saveLinks(links.filter((l) => l.id !== command.id));
       return;
     }
+    case 'agents.save': {
+      ws.saveAgents(command.agents);
+      return;
+    }
     case 'calendars.save': {
       ws.saveCalendars(command.calendars);
       return;
@@ -431,6 +464,8 @@ export function describe(command: Command): string {
           : 'Reopen task';
     case 'task.move':
       return command.from === command.to ? 'Move task' : `Move task to ${command.to}`;
+    case 'task.assign':
+      return command.assignee ? `Hand task to ${command.assignee}` : 'Take task back';
     case 'task.comment':
       return 'Comment on task';
     case 'task.commentEdit':
@@ -457,6 +492,8 @@ export function describe(command: Command): string {
       return `Add link: ${command.link.title}`;
     case 'link.remove':
       return 'Remove link';
+    case 'agents.save':
+      return 'Update agents';
     case 'calendars.save':
       return 'Update calendars';
   }

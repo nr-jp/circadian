@@ -120,6 +120,37 @@ export function ProjectSelect({
   );
 }
 
+/** Who does the task: the person, or one of their agents. */
+export function AgentSelect({
+  value,
+  agents,
+  onChange,
+  compact = false,
+}: {
+  value: string | null;
+  agents: { id: string; name: string }[];
+  onChange: (agentId: string | null) => void;
+  compact?: boolean;
+}) {
+  // Keep showing an agent that has since been removed from the list, so the assignment is not silently lost.
+  const options =
+    value && !agents.some((agent) => agent.id === value) ? [...agents, { id: value, name: value }] : agents;
+  return (
+    <label className={`chip chip-select ${value ? 'chip-agent' : 'chip-empty'}`}>
+      <span className="sr-only">Who does it</span>
+      <select value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}>
+        <option value="">{compact ? 'Me' : 'Mine to do'}</option>
+        {options.map((agent) => (
+          <option key={agent.id} value={agent.id}>
+            {compact ? '' : 'Handed to '}
+            {agent.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (

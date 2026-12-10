@@ -7,7 +7,9 @@
 import type { z } from 'zod';
 import type { WeekId } from './dates';
 import {
+  agentsDoc,
   calendarsDoc,
+  DEFAULT_AGENTS,
   capturesDoc,
   entriesDoc,
   eventsDoc,
@@ -17,6 +19,7 @@ import {
   projectsDoc,
   recurringDoc,
   weekDoc,
+  type Agent,
   type CalendarConfig,
   type ClaudeLink,
   type Capture,
@@ -36,6 +39,7 @@ export const paths = {
   meta: 'circadian.json',
   projects: 'config/projects.json',
   calendars: 'config/calendars.json',
+  agents: 'config/agents.json',
   recurring: 'recurring.json',
   inbox: 'inbox.json',
   entries: 'entries.json',
@@ -119,6 +123,16 @@ export class Workspace {
   }
   saveCalendars(calendars: CalendarConfig[]): void {
     this.write(paths.calendars, calendars);
+  }
+
+  /** The agents work can be handed to. Claude is there from the start. */
+  get agents(): Agent[] {
+    return this.exists(paths.agents)
+      ? this.read(paths.agents, agentsDoc, () => [])
+      : DEFAULT_AGENTS.map((agent) => ({ ...agent }));
+  }
+  saveAgents(agents: Agent[]): void {
+    this.write(paths.agents, agents);
   }
 
   get recurring(): Recurring[] {

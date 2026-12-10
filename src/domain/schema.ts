@@ -34,6 +34,9 @@ const optionalLink = link.optional().catch(undefined);
 /** "Idea" was dropped as a type. Anything filed as one is read as a note. */
 const withoutIdeas = (value: unknown) => (value === 'idea' ? 'note' : value);
 
+/** An agent's short lower-case name, such as `claude` or `dot`. It is also how the agent signs its comments. */
+const agentId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+
 const comment = z.object({
   id: z.string(),
   /** `you` is the person. Anything else is the name of the agent that wrote it: `claude`, `dot`, `muse`. */
@@ -65,6 +68,8 @@ const task = z.object({
   /** A recurring occurrence that was never done and was replaced by the next one. */
   missed: z.boolean().optional(),
   captureId: z.string().optional(),
+  /** The agent this task is handed to, by its id in config/agents.json. Absent means it is the person's own. */
+  assignee: agentId.optional().catch(undefined),
 });
 export type Task = z.output<typeof task>;
 export type TaskStatus = Task['status'];
@@ -99,6 +104,7 @@ const recurring = z.object({
   rule: repeatRule,
   /** First occurrence. */
   start: isoDate,
+  assignee: agentId.optional().catch(undefined),
   createdAt: z.string().catch(''),
 });
 export type Recurring = z.output<typeof recurring>;
@@ -130,6 +136,8 @@ const inboxItem = z.object({
   /** Claude's best guess. The person confirms or changes it. */
   projectId: z.string().nullable().catch(null),
   day: isoDate.nullable().catch(null),
+  /** For tasks: the agent Claude thinks it is meant for, if the note named one. */
+  assignee: agentId.optional().catch(undefined),
   captureId: z.string().optional(),
   createdAt: z.string().catch(''),
 });
@@ -196,3 +204,9 @@ const claudeLink = z.object({
 export type ClaudeLink = z.output<typeof claudeLink>;
 export const linksDoc = lenientArray(claudeLink);
 export const calendarsDoc = lenientArray(calendarConfig);
+
+const agent = z.object({ id: agentId, name: z.string().min(1) });
+/** An agent the person hands work to. */
+export type Agent = z.output<typeof agent>;
+export const agentsDoc = lenientArray(agent);
+export const DEFAULT_AGENTS: Agent[] = [{ id: 'claude', name: 'Claude' }];

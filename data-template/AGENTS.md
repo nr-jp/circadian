@@ -33,12 +33,14 @@ it to the inbox. Still save the note in the capture log.
 The person may ask you to treat this repository as your list of work. It is the one backlog shared by all of
 their agents, so work in a way the others, and the person, can follow.
 
-1. **Take only what you were pointed at.** That may be a Claude Project, a day, Unsorted, or named tasks. If
-   they did not say, take today's open tasks and nothing else. Open tasks have `"status": "open"`.
+1. **Take what is yours.** Your tasks are the open ones whose `assignee` is your name, in this week's file
+   and any earlier week. Also take anything the person points you at directly: a Claude Project, a day,
+   Unsorted, or named tasks. Take nothing else. Open tasks have `"status": "open"`. A task with no
+   `assignee` is the person's own.
 2. **Do the work, then report on the task itself.** Add a comment saying what you did, what you found, and
    anything you need from the person. Put links to what you produced in the comment.
-3. **Sign your comments.** Set `author` to your own name in lower case: `claude`, `dot`, `muse`, or whatever
-   the person calls you. Never use `you`; that is the person.
+3. **Sign your comments.** Set `author` to your own name: your `id` in `config/agents.json`, such as `claude`,
+   `dot` or `muse`. Never use `you`; that is the person.
 4. **Mark a task done only when nothing is left for the person to do or check.** Otherwise leave it open and
    say in the comment what is waiting on them.
 5. **Leave the plan alone.** Do not move, rename, drop or add tasks while working the backlog, unless the
@@ -75,6 +77,8 @@ field out otherwise.
 - `projectId`: an id from `config/projects.json`, or `null` if you cannot tell. Do not invent projects.
 - `day`: only for tasks, and only if the note names or clearly implies a day. Otherwise `null`. "Thursday"
   means the next Thursday, today included.
+- `assignee`: only for tasks, and only if the note hands the work to an agent by name ("have Dot research
+  vendors"). Use that agent's `id` from `config/agents.json`. Leave the field out otherwise.
 
 ### `config/projects.json`: the person's Claude Projects
 
@@ -82,7 +86,15 @@ field out otherwise.
 [{ "id": "work", "name": "Work", "claudeUrl": "https://claude.ai/project/..." }]
 ```
 
-Names match the person's projects in Claude. When you are running inside one of those projects, the items
+### `config/agents.json`: the agents the person hands work to
+
+```json
+[{ "id": "claude", "name": "Claude" }, { "id": "dot", "name": "Dot" }]
+```
+
+If the file is missing, the only agent is `claude`. The app manages this list. Read only.
+
+Back to `config/projects.json`: names match the person's projects in Claude. When you are running inside one of those projects, the items
 with that `projectId` are your context: its open tasks, its entries, and the voice notes they came from.
 
 ### `weeks/YYYY-Www.json`: one file per ISO week
@@ -104,6 +116,8 @@ with that `projectId` are your context: its open tasks, its entries, and the voi
 - ISO weeks start on Monday. Week 1 is the week containing 4 January.
 - `day` is the day it is planned for. `null` means it sits in **Unsorted** for that week.
 - `status`: `open`, `done` (also set `completedAt`) or `dropped`.
+- `assignee`: the `id` of the agent the task is handed to. Absent means it is the person's own. Do not hand
+  tasks to yourself or to other agents; the person decides that.
 - `order` sorts tasks within a day. To add at the end, use one more than the highest in that day.
 - To move a task to a day in another week, remove it from one file and add it to the other, in one commit,
   and add 1 to `moves`.

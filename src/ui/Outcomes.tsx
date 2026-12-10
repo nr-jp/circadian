@@ -33,8 +33,8 @@ function Row({ outcome, view }: { outcome: Outcome; view: Workspace }) {
     case 'pending':
       return (
         <>
-          <Chip>Waiting in Inbox</Chip>
-          <a className="row-title" href={href({ name: 'inbox' })}>
+          <Chip>Needs a yes</Chip>
+          <a className="row-title" href={href({ name: 'captures' })}>
             {outcome.item.text}
           </a>
         </>

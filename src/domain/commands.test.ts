@@ -397,3 +397,74 @@ describe('agents', () => {
     expect(comments.map((c) => c.author)).toEqual(['dot', 'you']);
   });
 });
+
+describe('handing tasks to agents', () => {
+  const weekly: Command = {
+    type: 'task.repeat',
+    week: W50,
+    id: 'a',
+    recurringId: 'r1',
+    rule: { every: 1, unit: 'week', weekdays: [], ends: { type: 'never' } },
+    today: '2026-12-09',
+    at,
+  };
+
+  it('assigns a task and takes it back', () => {
+    let docs = run({}, add('a', '2026-12-09'), { type: 'task.assign', week: W50, id: 'a', assignee: 'dot' });
+    expect(new Workspace(docs).week(W50).tasks[0]!.assignee).toBe('dot');
+    docs = run(docs, { type: 'task.assign', week: W50, id: 'a', assignee: null });
+    expect(new Workspace(docs).week(W50).tasks[0]!.assignee).toBeUndefined();
+  });
+
+  it('keeps a recurring task with the same agent', () => {
+    const docs = run(
+      {},
+      add('a', '2026-12-10'),
+      weekly,
+      { type: 'task.assign', week: W50, id: 'a', assignee: 'dot' },
+      { type: 'week.materialize', week: W51 },
+    );
+    expect(new Workspace(docs).week(W51).tasks[0]!.assignee).toBe('dot');
+  });
+
+  it('carries an assignee from a voice note through to the task', () => {
+    const inbox = JSON.stringify([
+      {
+        id: 'i1',
+        type: 'task',
+        text: 'Research vendors',
+        projectId: null,
+        day: null,
+        assignee: 'dot',
+        createdAt: at,
+      },
+    ]);
+    const docs = run(
+      { 'inbox.json': inbox },
+      {
+        type: 'inbox.confirm',
+        id: 'i1',
+        itemType: 'task',
+        projectId: null,
+        day: null,
+        assignee: 'dot',
+        week: W50,
+        newId: 't1',
+        at,
+      },
+    );
+    expect(new Workspace(docs).week(W50).tasks[0]).toMatchObject({
+      title: 'Research vendors',
+      assignee: 'dot',
+    });
+  });
+
+  it('starts with Claude and ignores badly named agents', () => {
+    expect(new Workspace({}).agents).toEqual([{ id: 'claude', name: 'Claude' }]);
+    const stored = JSON.stringify([
+      { id: 'dot', name: 'Dot' },
+      { id: 'Not Valid', name: 'x' },
+    ]);
+    expect(new Workspace({ 'config/agents.json': stored }).agents).toEqual([{ id: 'dot', name: 'Dot' }]);
+  });
+});

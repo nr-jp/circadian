@@ -11,8 +11,7 @@ import {
 } from './app/session';
 import { useClock } from './app/theme';
 import { weekIdOf } from './domain/dates';
-import { InboxPage } from './ui/InboxPage';
-import { LogPage } from './ui/LogPage';
+import { CapturesPage } from './ui/CapturesPage';
 import { ProjectPage, ProjectsPage } from './ui/ProjectPages';
 import { SettingsPage } from './ui/SettingsPage';
 import { Connect, Setup } from './ui/Setup';
@@ -26,10 +25,8 @@ function Screen({ route }: { route: Route }) {
       return (
         <WeekPage week={route.week === 'current' ? weekIdOf(today) : route.week} taskId={route.taskId} />
       );
-    case 'inbox':
-      return <InboxPage />;
-    case 'log':
-      return <LogPage />;
+    case 'captures':
+      return <CapturesPage />;
     case 'projects':
       return <ProjectsPage />;
     case 'project':

@@ -55,7 +55,7 @@ export function confirmInbox(
   dispatch: Dispatch,
   item: InboxItem,
   currentWeek: WeekId,
-  override: Partial<Pick<InboxItem, 'projectId' | 'day' | 'type'>> = {},
+  override: Partial<Pick<InboxItem, 'projectId' | 'day' | 'type'>> & { assignee?: string | null } = {},
 ): void {
   const type = override.type ?? item.type;
   const day = type === 'task' ? (override.day !== undefined ? override.day : item.day) : null;
@@ -65,6 +65,10 @@ export function confirmInbox(
     itemType: type,
     projectId: override.projectId !== undefined ? override.projectId : item.projectId,
     day,
+    assignee:
+      type === 'task'
+        ? ((override.assignee !== undefined ? override.assignee : item.assignee) ?? null)
+        : null,
     week: day ? weekIdOf(day) : currentWeek,
     newId: newId(),
     at: now(),

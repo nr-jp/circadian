@@ -1604,3 +1604,80 @@ button.voice-head:hover {
   font-weight: 600;
   margin-top: 6px;
 }
+
+/* ---------- captures ---------- */
+.capture-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+.section-badge {
+  min-width: 26px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--today);
+  color: var(--on-today);
+  font-size: 13px;
+  text-align: center;
+}
+.voice-head {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 14px;
+}
+.voice-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.voice-waiting {
+  border-color: var(--day);
+  box-shadow: 0 0 0 1px var(--day);
+}
+.voice-waiting .voice-head {
+  background: var(--tint);
+}
+.voice-head .pill {
+  flex: none;
+}
+.voice-toggle {
+  flex: none;
+  white-space: nowrap;
+}
+.chip-agent {
+  background: var(--ink);
+  color: var(--ground);
+}
+.chip-agent select {
+  color: inherit;
+}
+.chip-agent option {
+  color: initial;
+}
+@media (max-width: 760px) {
+  .voice-head {
+    flex-wrap: wrap;
+  }
+  .voice-toggle,
+  .voice-head .pill {
+    margin-left: 40px;
+  }
+}
+.voice.voice-waiting .voice-head {
+  background: var(--tint);
+}
+@media (max-width: 760px) {
+  .voice-words {
+    flex: 1 1 calc(100% - 44px);
+  }
+}

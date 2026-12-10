@@ -8,6 +8,7 @@ import { paths } from '../domain/workspace';
 import {
   AGENT_EXAMPLES,
   agentInstruction,
+  HANDOFF_EXAMPLE,
   calendarSyncFiles,
   claudeInstruction,
   starterFiles,
@@ -15,7 +16,7 @@ import {
   WORKFLOW_PATH,
 } from '../data/template';
 import { Arc, Loader } from './Arc';
-import { CopyButton, useTodayIndex } from './kit';
+import { CopyButton, NO_AUTOFILL, useTodayIndex } from './kit';
 
 export function ProjectsEditor() {
   const dispatch = useDispatch();
@@ -332,9 +333,7 @@ export function VoiceNoteGuide() {
           Say everything in one go. Claude saves it word for word, splits it up, and files each part with a
           best guess.
         </li>
-        <li>
-          Open your Inbox here and say yes, or put things where they belong. It updates within a minute.
-        </li>
+        <li>Open Captures here and say yes, or put things where they belong. It updates within a minute.</li>
       </ol>
       <h3>Try this</h3>
       <TryThis examples={VOICE_EXAMPLES} />
@@ -345,33 +344,87 @@ export function VoiceNoteGuide() {
 /** Circadian as the one list of work that other agents take from and report back to. */
 export function AgentsGuide() {
   const { session } = useApp();
-  const text = session.mode === 'demo' ? null : agentInstruction(repositoryName(session));
+  const dispatch = useDispatch();
+  const { view, ready } = useData([paths.agents]);
+  const [name, setName] = useState('');
+  const agents = view.agents;
+  const repository = session.mode === 'demo' ? null : repositoryName(session);
+
+  const add = (event: FormEvent) => {
+    event.preventDefault();
+    const clean = name.trim();
+    if (!clean) return;
+    const id = slugify(
+      clean,
+      agents.map((agent) => agent.id),
+    );
+    dispatch({ type: 'agents.save', agents: [...agents, { id, name: clean }] });
+    setName('');
+  };
+
   return (
     <div className="editor">
       <p className="muted">
         Circadian is plain files in your own repository, so any agent that can open that repository can work
-        from it. Use it as the one backlog for all of them: you plan the week here, each agent takes what you
-        point it at, and it reports back as a comment on the task, signed with its name.
+        from it. Use it as the one backlog for all of them: you plan the week here, hand a task to an agent,
+        and it reports back as a comment on that task, signed with its name.
       </p>
+
+      <h3>Your agents</h3>
+      {ready && (
+        <ul className="rows card-list">
+          {agents.map((agent) => (
+            <li key={agent.id} className="row">
+              <span className="row-title">{agent.name}</span>
+              {repository && (
+                <CopyButton text={agentInstruction(repository, agent)} label="Copy its instruction" />
+              )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  dispatch({ type: 'agents.save', agents: agents.filter((a) => a.id !== agent.id) })
+                }
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="inline-form" onSubmit={add}>
+        <input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="Add an agent, such as Dot or Muse"
+          aria-label="New agent name"
+          {...NO_AUTOFILL}
+        />
+        <button type="submit" className="btn" disabled={!name.trim()}>
+          Add
+        </button>
+      </form>
+
+      <h3>Set one up</h3>
       <ol className="steps-list">
         <li>
           In the agent, connect GitHub and give it access to your Circadian data repository. To report back it
           needs to be allowed to write, not only read.
         </li>
-        <li>Give it this once, as a standing instruction:</li>
+        <li>
+          Copy its instruction from the list above and give it to the agent once, as a standing instruction.
+          {repository ? '' : ' Connect your own repository to get it.'}
+        </li>
+        <li>
+          Hand it work: on a task choose <strong>More</strong>, then set who does it. Or say it to Claude: “
+          {HANDOFF_EXAMPLE}”
+        </li>
       </ol>
-      {text ? (
-        <>
-          <blockquote className="quote">{text}</blockquote>
-          <CopyButton text={text} label="Copy the instruction" />
-        </>
-      ) : (
-        <p className="muted">Connect your own repository to get the instruction to give your agents.</p>
-      )}
-      <h3>Try this</h3>
+
+      <h3>Try this, said to the agent</h3>
       <TryThis examples={AGENT_EXAMPLES} />
       <p className="muted small">
-        An agent you connect can read everything in your Circadian data, not only the tasks you point it at.
+        An agent you connect can read everything in your Circadian data, not only the tasks handed to it.
         Connect the ones you trust with all of it. An agent that can only read can still take work from here
         and report in its own chat.
       </p>

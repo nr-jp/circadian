@@ -53,12 +53,9 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
         <a className="nav" aria-current={is('week')} href={href({ name: 'week', week: 'current' })}>
           Week
         </a>
-        <a className="nav" aria-current={is('inbox')} href={href({ name: 'inbox' })}>
-          Inbox
+        <a className="nav" aria-current={is('captures')} href={href({ name: 'captures' })}>
+          Captures
           {waiting > 0 && <span className="count">{waiting} to confirm</span>}
-        </a>
-        <a className="nav" aria-current={is('log')} href={href({ name: 'log' })}>
-          Capture log
         </a>
         <h2 className="nav-heading">Claude Projects</h2>
         {projects.map((project) => (
@@ -97,8 +94,8 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
         <a aria-current={is('week')} href={href({ name: 'week', week: 'current' })}>
           Week
         </a>
-        <a aria-current={is('inbox')} href={href({ name: 'inbox' })}>
-          Inbox{waiting > 0 ? ` ${waiting}` : ''}
+        <a aria-current={is('captures')} href={href({ name: 'captures' })}>
+          Captures{waiting > 0 ? ` ${waiting}` : ''}
         </a>
         <button type="button" className="tab-add" aria-label="Add task" onClick={add}>
           +

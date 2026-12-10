@@ -43,7 +43,16 @@ import type { CalendarEvent, Task } from '../domain/schema';
 import { weekView, wrapUpPlan, type DayView } from '../domain/selectors';
 import { paths, type Workspace } from '../domain/workspace';
 import { Arc } from './Arc';
-import { Chip, NO_AUTOFILL, PageError, PageHeader, PageLoading, ProjectSelect, useTodayIndex } from './kit';
+import {
+  AgentSelect,
+  Chip,
+  NO_AUTOFILL,
+  PageError,
+  PageHeader,
+  PageLoading,
+  ProjectSelect,
+  useTodayIndex,
+} from './kit';
 import { TaskPanel } from './TaskPanel';
 import { WrapUpDialog } from './WrapUpDialog';
 
@@ -76,7 +85,7 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
   const dispatch = useDispatch();
   const todayIndex = useTodayIndex();
   const current = weekIdOf(today);
-  const data = useData([paths.week(week), paths.recurring, paths.projects, paths.events]);
+  const data = useData([paths.week(week), paths.recurring, paths.projects, paths.events, paths.agents]);
   const [wrapping, setWrapping] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
   const [shown, setShown] = useState<Record<ISODate, boolean>>({});
@@ -488,6 +497,14 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
             value={task.projectId}
             projects={view.projects}
             onChange={(projectId) => dispatch({ type: 'task.edit', week, id: task.id, projectId })}
+          />
+        )}
+        {task.assignee && (
+          <AgentSelect
+            compact
+            value={task.assignee}
+            agents={view.agents}
+            onChange={(assignee) => dispatch({ type: 'task.assign', week, id: task.id, assignee })}
           />
         )}
         {comments > 0 && (

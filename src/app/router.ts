@@ -4,8 +4,7 @@ import { isWeekId, type WeekId } from '../domain/dates';
 
 export type Route =
   | { name: 'week'; week: WeekId | 'current'; taskId?: string }
-  | { name: 'inbox' }
-  | { name: 'log' }
+  | { name: 'captures' }
   | { name: 'projects' }
   | { name: 'project'; id: string }
   | { name: 'settings' }
@@ -24,8 +23,11 @@ export function parseRoute(hash: string): Route {
         week: isWeekId(second) ? second : 'current',
         taskId: third === 'task' && fourth ? fourth : undefined,
       };
+    // The inbox and the capture log were merged into Captures; old links still work.
     case 'inbox':
     case 'log':
+    case 'captures':
+      return { name: 'captures' };
     case 'projects':
     case 'settings':
     case 'install':

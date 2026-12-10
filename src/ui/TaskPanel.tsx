@@ -20,12 +20,12 @@ import type { RepeatRule, Task } from '../domain/schema';
 import { findTask, recurringFor } from '../domain/selectors';
 import { paths } from '../domain/workspace';
 import { Arc } from './Arc';
-import { Chip, NO_AUTOFILL, ProjectSelect, Segmented } from './kit';
+import { AgentSelect, Chip, NO_AUTOFILL, ProjectSelect, Segmented } from './kit';
 
 export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
   const { today } = useApp();
   const dispatch = useDispatch();
-  const { view, ready } = useData([paths.week(week), paths.recurring, paths.projects]);
+  const { view, ready } = useData([paths.week(week), paths.recurring, paths.projects, paths.agents]);
   const task = ready ? findTask(view, week, taskId) : undefined;
   const captureMonth = task?.captureId && task.createdAt ? monthOf(task.createdAt.slice(0, 10)) : null;
   const captures = useData(captureMonth ? [paths.captures(captureMonth)] : []);
@@ -85,6 +85,11 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
             prefix="Claude Project: "
             onChange={(projectId) => dispatch({ type: 'task.edit', week, id: task.id, projectId })}
           />
+          <AgentSelect
+            value={task.assignee ?? null}
+            agents={view.agents}
+            onChange={(assignee) => dispatch({ type: 'task.assign', week, id: task.id, assignee })}
+          />
           {task.moves >= 2 && <Chip>Moved {task.moves} times</Chip>}
           {task.createdAt && <Chip>Created {formatStamp(task.createdAt)}</Chip>}
         </div>
@@ -93,8 +98,8 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
           <section className="quote">
             <p className="muted small">From your voice note in Claude, {formatStamp(capture.at)}</p>
             <p>“{capture.text}”</p>
-            <a className="small" href={href({ name: 'log' })}>
-              Open in capture log
+            <a className="small" href={href({ name: 'captures' })}>
+              Open in Captures
             </a>
           </section>
         )}
