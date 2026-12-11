@@ -26,6 +26,7 @@ import { useApp, useData, useDispatch } from '../app/context';
 import { href } from '../app/router';
 import { missingOccurrences } from '../domain/commands';
 import {
+  addDays,
   formatDayMonth,
   formatStamp,
   formatTime,
@@ -40,9 +41,10 @@ import {
 } from '../domain/dates';
 import { shortLabel } from '../domain/recurrence';
 import type { CalendarEvent, Task } from '../domain/schema';
-import { handOffState, weekView, wrapUpPlan, type DayView } from '../domain/selectors';
+import { handOffState, nextDay, weekView, wrapUpPlan, type DayView } from '../domain/selectors';
 import { paths, type Workspace } from '../domain/workspace';
 import { Arc } from './Arc';
+import { Cheer } from './Cheer';
 import { HandOffButton } from './HandOff';
 import {
   AgentSelect,
@@ -441,7 +443,7 @@ function TaskRow({ task, context }: { task: Task; context: RowContext }) {
   return (
     <li
       ref={setNodeRef}
-      className={`row task-row ${isDragging ? 'row-dragging' : ''}`}
+      className={`row task-row ${isDragging ? 'row-dragging' : ''} ${task.status === 'done' ? 'row-is-done' : ''}`}
       style={{ transform: CSS.Translate.toString(transform), transition }}
     >
       <button
@@ -460,7 +462,7 @@ function TaskRow({ task, context }: { task: Task; context: RowContext }) {
 /** The row as shown under the pointer while dragging. */
 function RowBody({ task, context }: { task: Task; context: RowContext }) {
   return (
-    <li className="row task-row">
+    <li className={`row task-row ${task.status === 'done' ? 'row-is-done' : ''}`}>
       <span className="grip" aria-hidden="true" />
       <RowContent task={task} context={context} />
     </li>
@@ -473,15 +475,35 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
   const rule = task.recurringId ? view.recurring.find((r) => r.id === task.recurringId) : undefined;
   const taskHref = href({ name: 'week', week, taskId: task.id });
   const comments = task.comments.length;
+  const next = nextDay(task, week, today);
+  const nextName =
+    next === today
+      ? 'today'
+      : next === addDays(today, 1)
+        ? 'tomorrow'
+        : `${WEEKDAY_NAMES[weekdayOf(next)]} ${formatDayMonth(next)}`;
+  // Counts the ticks, so ticking again replays the moment from the start.
+  const [cheer, setCheer] = useState(0);
+  useEffect(() => {
+    if (!cheer) return;
+    const timer = setTimeout(() => setCheer(0), 1100);
+    return () => clearTimeout(timer);
+  }, [cheer]);
   return (
     <>
-      <input
-        type="checkbox"
-        className={task.day ? `check day-${weekdayOf(task.day)}` : 'check'}
-        checked={done}
-        aria-label={`Done: ${task.title}`}
-        onChange={(event) => setDone(dispatch, week, task, event.target.checked)}
-      />
+      <span className="check-wrap">
+        <input
+          type="checkbox"
+          className={task.day ? `check day-${weekdayOf(task.day)}` : 'check'}
+          checked={done}
+          aria-label={`Done: ${task.title}`}
+          onChange={(event) => {
+            if (event.target.checked) setCheer((count) => count + 1);
+            setDone(dispatch, week, task, event.target.checked);
+          }}
+        />
+        {cheer > 0 && <Cheer key={cheer} day={weekdayOf(task.day ?? today)} />}
+      </span>
       <a className={`row-title ${done ? 'row-done' : ''}`} href={taskHref}>
         {task.title}
       </a>
@@ -515,6 +537,26 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
       </span>
       {!done && !task.assignee && (
         <HandOffButton task={task} week={week} agents={view.agents} today={today} className="row-hand" />
+      )}
+      {!done && (
+        <button
+          type="button"
+          className="btn btn-sm btn-icon row-next"
+          title={`Move to ${nextName}`}
+          aria-label={`Move to ${nextName}: ${task.title}`}
+          onClick={() => moveTask(dispatch, week, task.id, { day: next })}
+        >
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path
+              d="M8 2.5v10M3.5 8.5 8 13l4.5-4.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
       )}
       <a className="btn btn-sm row-more" href={taskHref} aria-label={`More about ${task.title}`}>
         More

@@ -743,6 +743,10 @@ a.row-title:hover {
   text-decoration: line-through;
   color: var(--muted);
 }
+/* A finished task stays struck through when the pointer is over it. */
+a.row-done:hover {
+  text-decoration: line-through;
+}
 .row-meta {
   display: contents;
 }
@@ -1956,5 +1960,215 @@ button.voice-head:hover {
   }
   .handoff h2 {
     padding-right: 44px;
+  }
+}
+
+/* ---------- quick move, done rows and the tick-off moment ---------- */
+/* A round button the same height as "More", so the arrow reads as something to press. */
+.row-next {
+  flex: none;
+  width: max(32px, calc(var(--tap) - 4px));
+  border-color: var(--edge);
+  background: var(--ground);
+  color: var(--muted);
+}
+.row-next:hover {
+  color: var(--ink);
+}
+/* A finished task keeps its place but steps back: struck through, and everything about it fainter. */
+.row-is-done .row-title,
+.row-is-done .chip,
+.row-is-done .row-comments,
+.row-is-done .result-when {
+  opacity: 0.55;
+}
+.row-is-done .check {
+  opacity: 0.7;
+}
+.row-is-done .row-more {
+  color: var(--muted);
+}
+.check-wrap {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+}
+.cheer {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  pointer-events: none;
+}
+.cheer svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.cheer-ring {
+  fill: none;
+  stroke: var(--day);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  transform-origin: 32px 32px;
+  animation: cheer-ring 0.68s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.cheer i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--s);
+  height: var(--s);
+  margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+  border-radius: 50%;
+  background: var(--c);
+  opacity: 0;
+  animation: cheer-dot 0.74s 0.18s cubic-bezier(0.15, 0.7, 0.3, 1) both;
+}
+/* The arc draws itself round the box to the logo's open shape, then lets go. */
+@keyframes cheer-ring {
+  0% {
+    stroke-dashoffset: 100;
+    opacity: 1;
+    transform: rotate(-150deg) scale(0.72);
+  }
+  55% {
+    stroke-dashoffset: 16;
+    opacity: 1;
+    transform: rotate(-40deg) scale(1);
+  }
+  100% {
+    stroke-dashoffset: 16;
+    opacity: 0;
+    transform: rotate(-20deg) scale(1.22);
+  }
+}
+/* The dot leaves the arc as seven: one for each day of the week. */
+@keyframes cheer-dot {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateX(12px) scale(0.3);
+  }
+  22% {
+    opacity: 1;
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateX(var(--r)) scale(0.7);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cheer {
+    display: none;
+  }
+}
+
+/* ---------- search ---------- */
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+.search svg {
+  position: absolute;
+  left: 13px;
+  pointer-events: none;
+}
+.search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px 0 36px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--ground);
+  font-size: 14px;
+  color: var(--ink);
+}
+.search input::placeholder {
+  color: var(--muted);
+}
+.search input:focus-visible {
+  outline: none;
+  border-color: var(--ink);
+}
+.search-phone {
+  display: none;
+}
+.results h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.result {
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 14px 8px 18px;
+}
+.result .row-title {
+  flex: 1;
+  min-width: 0;
+}
+.result-meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.result-when {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.results-more {
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .search-phone {
+    display: flex;
+    margin: 0;
+  }
+  .search-phone input {
+    min-height: 44px;
+    border-color: var(--edge);
+  }
+  .result {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding: 10px 12px;
+  }
+  .result .row-title {
+    flex-basis: 100%;
+  }
+  .result-meta {
+    flex-wrap: wrap;
+  }
+  /* Phone rows: tick, title, then the quick move and More side by side. */
+  .task-row {
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    column-gap: 8px;
+  }
+  .task-row .check-wrap {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+  .task-row .row-next {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+    align-self: center;
+    width: 40px;
+  }
+  .task-row .row-more {
+    grid-column: 5;
   }
 }

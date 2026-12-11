@@ -6,6 +6,7 @@ import { useTokenReminder } from '../app/useTokenReminder';
 import { paths } from '../domain/workspace';
 import { Loader, Lockup } from './Arc';
 import { useTodayIndex } from './kit';
+import { SearchBar } from './Search';
 
 function SyncStatus() {
   const { engine } = useApp();
@@ -52,6 +53,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
         <a className="brand" href={href({ name: 'week', week: 'current' })}>
           <Lockup day={day} />
         </a>
+        <SearchBar route={route} shortcut />
         <a className="nav" aria-current={is('week')} href={href({ name: 'week', week: 'current' })}>
           Week
         </a>
@@ -79,6 +81,9 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
       </nav>
 
       <main className="main">
+        {(route.name === 'week' || route.name === 'search') && (
+          <SearchBar route={route} className="search-phone" />
+        )}
         {error && (
           <div className="banner banner-error" role="alert">
             <p>

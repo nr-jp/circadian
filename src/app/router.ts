@@ -5,6 +5,7 @@ import { isWeekId, type WeekId } from '../domain/dates';
 export type Route =
   | { name: 'week'; week: WeekId | 'current'; taskId?: string }
   | { name: 'captures' }
+  | { name: 'search'; q: string }
   | { name: 'projects' }
   | { name: 'project'; id: string }
   | { name: 'settings' }
@@ -28,6 +29,8 @@ export function parseRoute(hash: string): Route {
     case 'log':
     case 'captures':
       return { name: 'captures' };
+    case 'search':
+      return { name: 'search', q: second };
     case 'projects':
     case 'settings':
     case 'install':
@@ -46,6 +49,8 @@ export function href(route: Route): string {
       return `#/week/${route.week}${route.taskId ? `/task/${encodeURIComponent(route.taskId)}` : ''}`;
     case 'project':
       return `#/project/${encodeURIComponent(route.id)}`;
+    case 'search':
+      return route.q ? `#/search/${encodeURIComponent(route.q)}` : '#/search';
     default:
       return `#/${route.name}`;
   }

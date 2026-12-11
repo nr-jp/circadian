@@ -29,6 +29,33 @@ export function useRecentWeeks(): WeekId[] | null {
   return weeks;
 }
 
+/** Every week that has a file, newest first. Search uses this to reach tasks from any time. */
+export function useWeekIds(): WeekId[] | null {
+  const { store } = useApp();
+  const [weeks, setWeeks] = useState<WeekId[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    store
+      .list('weeks/')
+      .then(
+        (files) =>
+          !cancelled &&
+          setWeeks(
+            files
+              .map((file) => file.slice(6, 14))
+              .filter(isWeekId)
+              .sort()
+              .reverse(),
+          ),
+      )
+      .catch(() => !cancelled && setWeeks([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [store]);
+  return weeks;
+}
+
 /** The months that have a capture file, newest first. */
 export function useCaptureMonths(): string[] | null {
   const { store } = useApp();

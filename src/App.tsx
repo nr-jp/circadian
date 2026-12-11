@@ -13,6 +13,7 @@ import { useClock } from './app/theme';
 import { weekIdOf } from './domain/dates';
 import { CapturesPage } from './ui/CapturesPage';
 import { ProjectPage, ProjectsPage } from './ui/ProjectPages';
+import { SearchPage } from './ui/Search';
 import { SettingsPage } from './ui/SettingsPage';
 import { Connect, Setup } from './ui/Setup';
 import { Shell } from './ui/Shell';
@@ -27,6 +28,8 @@ function Screen({ route }: { route: Route }) {
       );
     case 'captures':
       return <CapturesPage />;
+    case 'search':
+      return <SearchPage query={route.q} />;
     case 'projects':
       return <ProjectsPage />;
     case 'project':

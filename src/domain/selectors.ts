@@ -1,5 +1,5 @@
 /** Read-only questions the screens ask of the data. */
-import { today, weekDays, weekdayOf, type ISODate, type WeekId, type Weekday } from './dates';
+import { addDays, today, weekDays, weekdayOf, type ISODate, type WeekId, type Weekday } from './dates';
 import { bucket } from './commands';
 import { nextOccurrence, shortLabel } from './recurrence';
 import type { CalendarEvent, ClaudeLink, Comment, Entry, InboxItem, Recurring, Task } from './schema';
@@ -104,6 +104,15 @@ export function wrapUpPlan(ws: Workspace, week: WeekId): WrapUpPlan {
 
 export function projectName(ws: Workspace, id: string | null): string | null {
   return id ? (ws.projects.find((p) => p.id === id)?.name ?? null) : null;
+}
+
+/**
+ * Where "move to the next day" sends a task: the day after its own, but never a day that has already passed.
+ * A task with no day goes to today, or to Monday when its week has not started yet.
+ */
+export function nextDay(task: Pick<Task, 'day'>, week: WeekId, now: ISODate): ISODate {
+  const next = task.day ? addDays(task.day, 1) : (weekDays(week)[0] ?? now);
+  return next < now ? now : next;
 }
 
 /** The author name the person's own comments carry. Every other author is an agent. */
