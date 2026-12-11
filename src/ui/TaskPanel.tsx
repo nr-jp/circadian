@@ -38,7 +38,11 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
     const onKey = (event: KeyboardEvent) => {
       if (
         event.key === 'Escape' &&
-        !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+        !(
+          event.target instanceof HTMLInputElement ||
+          event.target instanceof HTMLTextAreaElement ||
+          (event.target instanceof HTMLElement && event.target.isContentEditable)
+        )
       )
         navigate({ name: 'week', week });
     };

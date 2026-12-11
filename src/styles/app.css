@@ -743,6 +743,29 @@ a.row-title:hover {
   text-decoration: line-through;
   color: var(--muted);
 }
+/*
+ * A task's name on the week board is typed over where it sits. It looks like plain words until the pointer
+ * is on it or it is being typed in, when it gets a quiet field of its own.
+ */
+.row-rename {
+  cursor: text;
+  white-space: pre-wrap;
+  margin: -4px -8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  outline: none;
+}
+.row-rename:hover {
+  background: var(--panel);
+}
+.row-rename:focus {
+  background: var(--ground);
+  /* Drawn inside its own edge, so it never lies over the tick box or the tags beside it. */
+  box-shadow: inset 0 0 0 2px var(--ink);
+  opacity: 1 !important;
+  text-decoration: none;
+  color: var(--ink);
+}
 /* A finished task stays struck through when the pointer is over it. */
 a.row-done:hover {
   text-decoration: line-through;
@@ -1363,6 +1386,10 @@ a.row-done:hover {
   .task-row .row-title {
     padding-top: 6px;
   }
+  .task-row .row-rename {
+    margin: 2px -6px -2px;
+    padding: 4px 6px;
+  }
   .task-row .row-meta {
     grid-column: 3;
     grid-row: 2;
@@ -1903,6 +1930,10 @@ button.voice-head:hover {
   select,
   textarea {
     font-size: 16px !important;
+  }
+  /* The task's name on a row is typed in too, so it follows the same rule. */
+  .row-rename {
+    font-size: 16px;
   }
 }
 

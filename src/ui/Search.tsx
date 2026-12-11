@@ -40,7 +40,8 @@ export function SearchBar({
       // A tick box is not a place to type, so "/" still works from one. A text field or a dialog keeps its "/".
       const ticking =
         target instanceof HTMLInputElement && (target.type === 'checkbox' || target.type === 'radio');
-      const typing = !ticking && target?.closest('input, textarea, select, [contenteditable="true"], dialog');
+      const typing =
+        !ticking && (target?.isContentEditable || target?.closest('input, textarea, select, dialog'));
       if (!typing) {
         event.preventDefault();
         input.current?.focus();

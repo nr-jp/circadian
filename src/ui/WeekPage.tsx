@@ -23,6 +23,7 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -563,9 +564,11 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
         />
         {cheer > 0 && <Cheer key={cheer} day={weekdayOf(task.day ?? today)} />}
       </span>
-      <a className={`row-title ${done ? 'row-done' : ''}`} href={taskHref}>
-        {task.title}
-      </a>
+      <RowTitle
+        task={task}
+        done={done}
+        onSave={(title) => dispatch({ type: 'task.edit', week, id: task.id, title })}
+      />
       <span className="row-meta">
         {task.moves >= 2 && !done && <Chip className="hide-narrow">Moved {task.moves} times</Chip>}
         {rule && (
@@ -623,6 +626,60 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
         More
       </a>
     </>
+  );
+}
+
+/**
+ * The task's name on a row. Click the words and type to rename it where it is: Enter or clicking away
+ * saves, Escape puts the old name back. "More" still opens the whole task.
+ */
+function RowTitle({ task, done, onSave }: { task: Task; done: boolean; onSave: (title: string) => void }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const cancelled = useRef(false);
+  // The words are put in by hand and not by React, so a refresh in the background never fights the typing.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el) el.textContent = task.title;
+  }, [task.title]);
+
+  const finish = () => {
+    const el = ref.current;
+    if (!el) return;
+    const clean = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const keep = !cancelled.current && clean !== '';
+    cancelled.current = false;
+    // Whatever was typed or pasted, the row goes back to holding plain words only.
+    el.textContent = keep ? clean : task.title;
+    el.scrollLeft = 0;
+    const selection = window.getSelection();
+    if (selection && el.contains(selection.anchorNode)) selection.removeAllRanges();
+    if (keep && clean !== task.title) onSave(clean);
+  };
+
+  return (
+    <span
+      ref={ref}
+      className={`row-title row-rename ${done ? 'row-done' : ''}`}
+      role="textbox"
+      aria-label={`Task name: ${task.title}`}
+      title="Click to rename"
+      contentEditable="plaintext-only"
+      suppressContentEditableWarning
+      spellCheck
+      enterKeyHint="done"
+      onBlur={finish}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.currentTarget.blur();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          cancelled.current = true;
+          event.currentTarget.blur();
+        }
+      }}
+    />
   );
 }
 
