@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { apply, type Command } from './commands';
 import { search } from './search';
-import { nextDay } from './selectors';
+import { doneLast, nextDay } from './selectors';
 import { paths, Workspace, type Docs } from './workspace';
 
 const at = '2026-12-10T12:00:00.000Z';
@@ -84,6 +84,30 @@ describe('search', () => {
 
   it('lists what is still to do soonest first', () => {
     expect(ids(search(ws, [W49, W50], 'a').open)).toEqual(['f', 'b', 'c']);
+  });
+});
+
+describe('done last', () => {
+  const task = (id: string, status: 'open' | 'done', completedAt?: string) =>
+    ({ id, status, ...(completedAt ? { completedAt } : {}) }) as Parameters<typeof doneLast>[0][number];
+  const list = [
+    task('a', 'done', '2026-12-10T15:00:00.000Z'),
+    task('b', 'open'),
+    // An hour before a, written with another offset, as an agent might.
+    task('c', 'done', '2026-12-10T09:00:00-05:00'),
+    task('d', 'open'),
+  ];
+  const order = (tasks: { id: string }[]) => tasks.map((t) => t.id).join('');
+
+  it('keeps open tasks in their order and sinks finished ones, newest last', () => {
+    expect(order(doneLast(list))).toBe('bdca');
+  });
+  it('leaves a task that was just ticked where it is until it is let go', () => {
+    expect(order(doneLast(list, new Set(['a'])))).toBe('abdc');
+  });
+  it('does not change the list it was given', () => {
+    doneLast(list);
+    expect(order(list)).toBe('abcd');
   });
 });
 

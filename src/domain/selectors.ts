@@ -115,6 +115,20 @@ export function nextDay(task: Pick<Task, 'day'>, week: WeekId, now: ISODate): IS
   return next < now ? now : next;
 }
 
+/**
+ * A day's list with finished tasks at the bottom, in the order they were finished, so the newest sits last.
+ * Tasks named in `hold` stay where they are for now: a task that was ticked a moment ago keeps its place
+ * until its tick-off moment has played.
+ */
+export function doneLast(tasks: Task[], hold: ReadonlySet<string> = new Set()): Task[] {
+  const sunk = (task: Task) => task.status === 'done' && !hold.has(task.id);
+  const finished = (task: Task) => Date.parse(task.completedAt ?? '') || 0;
+  return [
+    ...tasks.filter((task) => !sunk(task)),
+    ...tasks.filter(sunk).sort((a, b) => finished(a) - finished(b)),
+  ];
+}
+
 /** The author name the person's own comments carry. Every other author is an agent. */
 export const PERSON = 'you';
 

@@ -20,7 +20,16 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { addTask, assign, moveTask, setDone, type Dispatch } from '../app/actions';
 import { useApp, useData, useDispatch } from '../app/context';
 import { href } from '../app/router';
@@ -41,7 +50,7 @@ import {
 } from '../domain/dates';
 import { shortLabel } from '../domain/recurrence';
 import type { CalendarEvent, Task } from '../domain/schema';
-import { handOffState, nextDay, weekView, wrapUpPlan, type DayView } from '../domain/selectors';
+import { doneLast, handOffState, nextDay, weekView, wrapUpPlan, type DayView } from '../domain/selectors';
 import { paths, type Workspace } from '../domain/workspace';
 import { Arc } from './Arc';
 import { Cheer } from './Cheer';
@@ -81,7 +90,22 @@ interface RowContext {
   today: ISODate;
   view: Workspace;
   dispatch: Dispatch;
+  /** Keeps a task that was just ticked in its place for a moment before it sinks to the bottom of its day. */
+  hold: (id: string) => void;
 }
+
+/** How long a ticked task keeps its place, so its tick-off moment plays where the person is looking. */
+const SETTLE_MS = 950;
+
+/** Runs a change that reorders rows, letting the browser slide them to their new places where it can. */
+function settle(change: () => void): void {
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (calm || typeof document.startViewTransition !== 'function') change();
+  else document.startViewTransition(() => flushSync(change));
+}
+
+/** A name the browser can follow a row by while it moves. Task ids may start with a digit; names may not. */
+const rowName = (id: string) => `task-${id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
 
 export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
   const { today } = useApp();
@@ -93,6 +117,28 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
   const [dragging, setDragging] = useState<string | null>(null);
   const [shown, setShown] = useState<Record<ISODate, boolean>>({});
   const addRef = useRef<HTMLInputElement>(null);
+
+  // Finished tasks sink to the bottom of their day. One that was just ticked is held in place first.
+  const [holding, setHolding] = useState<ReadonlySet<string>>(() => new Set());
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
+  const hold = useCallback((id: string) => {
+    setHolding((held) => new Set(held).add(id));
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
+      settle(() =>
+        setHolding((held) => {
+          const next = new Set(held);
+          next.delete(id);
+          return next;
+        }),
+      );
+    }, SETTLE_MS);
+    timers.current.add(timer);
+  }, []);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
@@ -119,13 +165,18 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
       <PageLoading label="Loading your week" />
     );
 
-  const view = weekView(workspace, week);
+  const planned = weekView(workspace, week);
+  const view = {
+    ...planned,
+    unsorted: doneLast(planned.unsorted, holding),
+    days: planned.days.map((day) => ({ ...day, tasks: doneLast(day.tasks, holding) })),
+  };
   const plan = wrapUpPlan(workspace, week);
   const left = plan.moving.length + plan.recurring.length;
   const isPast = week < current;
   const wrapTarget = isPast ? current : shiftWeek(week, 1);
   const showBanner = left > 0 && (isPast || (week === current && todayIndex >= 4));
-  const context: RowContext = { week, today, view: workspace, dispatch };
+  const context: RowContext = { week, today, view: workspace, dispatch, hold };
   const allTasks = [...view.unsorted, ...view.days.flatMap((day) => day.tasks)];
   const draggedTask = allTasks.find((task) => task.id === dragging);
   const synced = workspace.events.syncedAt;
@@ -444,7 +495,11 @@ function TaskRow({ task, context }: { task: Task; context: RowContext }) {
     <li
       ref={setNodeRef}
       className={`row task-row ${isDragging ? 'row-dragging' : ''} ${task.status === 'done' ? 'row-is-done' : ''}`}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      style={{
+        transform: CSS.Translate.toString(transform),
+        transition,
+        viewTransitionName: rowName(task.id),
+      }}
     >
       <button
         ref={setActivatorNodeRef}
@@ -470,7 +525,7 @@ function RowBody({ task, context }: { task: Task; context: RowContext }) {
 }
 
 function RowContent({ task, context }: { task: Task; context: RowContext }) {
-  const { week, today, view, dispatch } = context;
+  const { week, today, view, dispatch, hold } = context;
   const done = task.status === 'done';
   const rule = task.recurringId ? view.recurring.find((r) => r.id === task.recurringId) : undefined;
   const taskHref = href({ name: 'week', week, taskId: task.id });
@@ -498,7 +553,10 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
           checked={done}
           aria-label={`Done: ${task.title}`}
           onChange={(event) => {
-            if (event.target.checked) setCheer((count) => count + 1);
+            if (event.target.checked) {
+              setCheer((count) => count + 1);
+              hold(task.id);
+            }
             setDone(dispatch, week, task, event.target.checked);
           }}
         />
