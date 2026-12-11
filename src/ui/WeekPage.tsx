@@ -546,9 +546,11 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
           aria-label={`Move to ${nextName}: ${task.title}`}
           onClick={() => moveTask(dispatch, week, task.id, { day: next })}
         >
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          {/* From where it is now (the dot), across and down to the next day. Not a plain down arrow, which reads as "download". */}
+          <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+            <circle cx="3.6" cy="4.6" r="1.7" fill="currentColor" />
             <path
-              d="M8 2.5v10M3.5 8.5 8 13l4.5-4.5"
+              d="M7.6 4.6h2.2a3 3 0 0 1 3 3v6.6M9.6 11.2l3.2 3.2 3.2-3.2"
               fill="none"
               stroke="currentColor"
               strokeWidth="1.7"
