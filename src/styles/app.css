@@ -2172,3 +2172,17 @@ button.voice-head:hover {
     grid-column: 5;
   }
 }
+
+/* ---------- a repeating task that was moved ---------- */
+.repeat-moved {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  font-size: 14px;
+  line-height: 1.4;
+}

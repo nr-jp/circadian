@@ -2,7 +2,9 @@
 import type { Command } from '../domain/commands';
 import { weekIdOf, type ISODate, type WeekId } from '../domain/dates';
 import { newId } from '../domain/ids';
-import type { InboxItem, Task } from '../domain/schema';
+import { firstOccurrenceFrom } from '../domain/recurrence';
+import type { InboxItem, RepeatRule, Task } from '../domain/schema';
+import type { Workspace } from '../domain/workspace';
 
 export type Dispatch = (command: Command) => void;
 const now = () => new Date().toISOString();
@@ -49,6 +51,40 @@ export function comment(dispatch: Dispatch, week: WeekId, id: string, text: stri
       id,
       comment: { id: newId(), author: 'you', text: clean, at: now() },
     });
+}
+
+/**
+ * Sets, changes or stops a task's repeat. The task becomes the first occurrence under the rule, so it moves
+ * to the rule's first day if it is not already on one. With `restart`, the series begins again from the
+ * task's own day. Returns the week the task is in afterwards.
+ */
+export function setRepeat(
+  dispatch: Dispatch,
+  ws: Workspace,
+  week: WeekId,
+  task: Task,
+  rule: RepeatRule | null,
+  today: ISODate,
+  restart = false,
+): WeekId {
+  const existing = ws.recurring.find((r) => r.id === task.recurringId);
+  const here = task.day ?? task.occurrence ?? today;
+  // A rule never starts later than the task it is set on.
+  const start = restart || !existing || here < existing.start ? here : existing.start;
+  const anchor = rule ? firstOccurrenceFrom(rule, start, here) : null;
+  dispatch({
+    type: 'task.repeat',
+    week,
+    id: task.id,
+    recurringId: task.recurringId ?? newId(),
+    rule,
+    today,
+    at: now(),
+    ...(rule ? { start } : {}),
+    ...(anchor ? { anchor } : {}),
+  });
+  // An open task follows its rule, which can carry it into another week.
+  return anchor && task.status === 'open' ? weekIdOf(anchor) : week;
 }
 
 /** Hands a task to an agent, or takes it back with `null`. */

@@ -33,7 +33,7 @@ import { flushSync } from 'react-dom';
 import { addTask, assign, moveTask, setDone, type Dispatch } from '../app/actions';
 import { useApp, useData, useDispatch } from '../app/context';
 import { href } from '../app/router';
-import { missingOccurrences } from '../domain/commands';
+import { missingOccurrences, staleOccurrences } from '../domain/commands';
 import {
   addDays,
   formatDayMonth,
@@ -148,8 +148,9 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
   // Recurring tasks appear in a week the first time it is opened, for this week and later ones only.
   const { ready, view: workspace } = data;
   useEffect(() => {
-    if (ready && week >= current && missingOccurrences(workspace, week).length)
-      dispatch({ type: 'week.materialize', week });
+    const waiting = () =>
+      missingOccurrences(workspace, week).length || staleOccurrences(workspace, week).length;
+    if (ready && week >= current && waiting()) dispatch({ type: 'week.materialize', week });
   }, [ready, week, current, workspace, dispatch]);
 
   useEffect(() => {

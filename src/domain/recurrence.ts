@@ -72,6 +72,23 @@ export function nextOccurrence(rule: RepeatRule, start: ISODate, after: ISODate)
   return null;
 }
 
+/** The first occurrence on or after `date`, if the rule has not ended by then. */
+export function firstOccurrenceFrom(rule: RepeatRule, start: ISODate, date: ISODate): ISODate | null {
+  return nextOccurrence(rule, start, addDays(date, -1));
+}
+
+/**
+ * The same rule after its series is moved from one day to another. Only a weekly rule needs changing: the
+ * weekday it used to fall on is swapped for the new one. Other rules follow their start day.
+ */
+export function movedRule(rule: RepeatRule, start: ISODate, from: ISODate, to: ISODate): RepeatRule {
+  if (rule.unit !== 'week') return rule;
+  const weekdays = rule.weekdays.length ? rule.weekdays : [weekdayOf(start)];
+  const moved = weekdays.map((day) => (day === weekdayOf(from) ? weekdayOf(to) : day));
+  if (!moved.includes(weekdayOf(to))) moved.push(weekdayOf(to));
+  return { ...rule, weekdays: [...new Set(moved)].sort((a, b) => a - b) };
+}
+
 const UNIT_LABEL = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' } as const;
 
 /** A short label for chips: "Weekly", "Every 2 weeks". */

@@ -6,7 +6,7 @@
  * command is simply applied again on top of the newer files. It is also the seam for a future server, where
  * these same commands would be sent to an API instead.
  */
-import { addDays, diffDays, weekDays, type ISODate, type WeekId } from './dates';
+import { addDays, diffDays, weekDays, weekIdOf, type ISODate, type WeekId } from './dates';
 import { occurrencesBetween } from './recurrence';
 import type {
   Agent,
@@ -59,6 +59,13 @@ export type Command =
       rule: RepeatRule | null;
       today: ISODate;
       at: string;
+      /** A new first day for a rule that already exists, when the whole series is moved. */
+      start?: ISODate;
+      /**
+       * The day this task belongs on under the rule: its first occurrence from where the task sits. The task
+       * moves there and becomes that occurrence, so changing a repeat never leaves a second copy behind.
+       */
+      anchor?: ISODate;
     }
   | { type: 'week.materialize'; week: WeekId }
   | { type: 'week.wrapUp'; from: WeekId; to: WeekId; ids: string[]; mode: WrapUpMode }
@@ -107,9 +114,16 @@ export function pathsFor(command: Command): string[] {
       return [paths.week(command.week)];
     case 'task.move':
       return [...new Set([paths.week(command.from), paths.week(command.to)])];
+    case 'task.repeat':
+      return [
+        ...new Set([
+          paths.week(command.week),
+          ...(command.anchor ? [paths.week(weekIdOf(command.anchor))] : []),
+        ]),
+        paths.recurring,
+      ];
     case 'task.assign':
     case 'task.handOff':
-    case 'task.repeat':
     case 'week.materialize':
       return [paths.week(command.week), paths.recurring];
     case 'week.wrapUp':
@@ -171,7 +185,41 @@ export function missingOccurrences(ws: Workspace, week: WeekId): { rule: Recurri
   );
 }
 
+/** True for an occurrence the app made ahead of time that the person has not ticked, moved or commented on. */
+function untouched(task: Task): boolean {
+  return (
+    task.id === `${task.recurringId}-${task.occurrence}` &&
+    task.status === 'open' &&
+    task.day === task.occurrence &&
+    task.moves === 0 &&
+    task.comments.length === 0
+  );
+}
+
+/**
+ * Occurrences the app created ahead of time that no longer belong: their rule was changed or removed, and
+ * nobody has touched them. One that was ticked, moved or commented on is the person's now and is left alone.
+ */
+export function staleOccurrences(ws: Workspace, week: WeekId): Task[] {
+  const rules = new Map(ws.recurring.map((rule) => [rule.id, rule]));
+  return ws.week(week).tasks.filter((task) => {
+    const { recurringId, occurrence } = task;
+    if (!recurringId || !occurrence || !untouched(task)) return false;
+    const rule = rules.get(recurringId);
+    return !rule || !occurrencesBetween(rule.rule, rule.start, occurrence, occurrence).length;
+  });
+}
+
 function materialize(ws: Workspace, week: WeekId): void {
+  const stale = staleOccurrences(ws, week);
+  if (stale.length) {
+    const cleared = ws.week(week);
+    const gone = new Set(stale.map((task) => task.id));
+    const keys = new Set(stale.map((task) => occurrenceKey(task.recurringId ?? '', task.occurrence ?? '')));
+    cleared.tasks = cleared.tasks.filter((task) => !gone.has(task.id));
+    cleared.generated = cleared.generated.filter((key) => !keys.has(key));
+    ws.saveWeek(cleared);
+  }
   const missing = missingOccurrences(ws, week);
   if (!missing.length) return;
   const doc = ws.week(week);
@@ -337,13 +385,14 @@ export function apply(ws: Workspace, command: Command): void {
         delete task.occurrence;
       } else if (existing) {
         existing.rule = command.rule;
+        if (command.start) existing.start = command.start;
         existing.title = task.title;
         existing.projectId = task.projectId;
         if (task.assignee) existing.assignee = task.assignee;
         else delete existing.assignee;
         ws.saveRecurring(rules);
       } else {
-        const start = task.day ?? command.today;
+        const start = command.start ?? task.day ?? command.today;
         rules.push({
           id: command.recurringId,
           title: task.title,
@@ -358,8 +407,31 @@ export function apply(ws: Workspace, command: Command): void {
         doc.generated.push(occurrenceKey(command.recurringId, start));
         ws.saveRecurring(rules);
       }
+      // The task becomes the rule's occurrence on `anchor` and moves there, into another week if need be.
+      const anchor = command.rule && task.status === 'open' ? command.anchor : undefined;
+      const target = anchor ? weekIdOf(anchor) : command.week;
+      if (anchor && task.recurringId) {
+        const key = occurrenceKey(task.recurringId, anchor);
+        // The app may already have made a task for that day. If nobody has touched it, this one takes its place.
+        const double = (t: Task) =>
+          t.id !== task.id && t.recurringId === task.recurringId && t.occurrence === anchor && untouched(t);
+        task.occurrence = anchor;
+        if (target === command.week) {
+          doc.tasks = doc.tasks.filter((t) => !double(t));
+          if (task.day !== anchor) place(doc, task, anchor);
+          if (!doc.generated.includes(key)) doc.generated.push(key);
+        } else {
+          doc.tasks = doc.tasks.filter((t) => t.id !== task.id);
+          const to = ws.week(target);
+          to.tasks = to.tasks.filter((t) => !double(t));
+          place(to, task, anchor);
+          if (!to.generated.includes(key)) to.generated.push(key);
+          ws.saveWeek(to);
+        }
+      }
       ws.saveWeek(doc);
       materialize(ws, command.week);
+      if (target !== command.week) materialize(ws, target);
       return;
     }
     case 'week.materialize': {

@@ -1,6 +1,6 @@
 /** One task: rename it, move it, make it repeat, comment on it. Opens beside the week on wide screens. */
 import { useEffect, useState, type FormEvent } from 'react';
-import { assign, comment, dropTask, moveTask, setDone } from '../app/actions';
+import { assign, comment, dropTask, moveTask, setDone, setRepeat } from '../app/actions';
 import { useApp, useData, useDispatch } from '../app/context';
 import { href, navigate } from '../app/router';
 import {
@@ -14,8 +14,7 @@ import {
   type ISODate,
   type WeekId,
 } from '../domain/dates';
-import { newId } from '../domain/ids';
-import { DEFAULT_RULE, describeRule, nextOccurrence } from '../domain/recurrence';
+import { DEFAULT_RULE, describeRule, movedRule, nextOccurrence } from '../domain/recurrence';
 import type { RepeatRule, Task } from '../domain/schema';
 import { findTask, recurringFor } from '../domain/selectors';
 import { paths } from '../domain/workspace';
@@ -66,6 +65,11 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
   const move = (target: Parameters<typeof moveTask>[3]) => {
     const to = moveTask(dispatch, week, task.id, target);
     navigate({ name: 'week', week: to, taskId: task.id }, { replace: true });
+  };
+  /** Changes the repeat, and follows the task if its new rule carries it into another week. */
+  const repeat = (next: RepeatRule | null, restart = false) => {
+    const to = setRepeat(dispatch, view, week, task, next, today, restart);
+    if (to !== week) navigate({ name: 'week', week: to, taskId: task.id }, { replace: true });
   };
 
   return (
@@ -137,21 +141,31 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
           </div>
           <hr />
           <h2>Repeat</h2>
+          {rule && !done && task.day && task.occurrence && task.day !== task.occurrence && (
+            <div className="repeat-moved">
+              <p>
+                This one was moved to {formatLong(task.day)}. The repeat is unchanged:{' '}
+                {describeRule(rule.rule, rule.start).replace(/^E/, 'e')}.
+              </p>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  repeat(
+                    movedRule(rule.rule, rule.start, task.occurrence ?? rule.start, task.day ?? today),
+                    true,
+                  )
+                }
+              >
+                Repeat from this day instead
+              </button>
+            </div>
+          )}
           <RepeatEditor
             rule={rule?.rule ?? null}
             start={rule?.start ?? task.day ?? today}
             after={task.occurrence ?? task.day ?? today}
-            onChange={(next) =>
-              dispatch({
-                type: 'task.repeat',
-                week,
-                id: task.id,
-                recurringId: task.recurringId ?? newId(),
-                rule: next,
-                today,
-                at: new Date().toISOString(),
-              })
-            }
+            onChange={(next) => repeat(next)}
           />
         </section>
 
