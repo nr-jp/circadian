@@ -468,7 +468,7 @@ function RowBody({ task, context }: { task: Task; context: RowContext }) {
 }
 
 function RowContent({ task, context }: { task: Task; context: RowContext }) {
-  const { week, view, dispatch } = context;
+  const { week, today, view, dispatch } = context;
   const done = task.status === 'done';
   const rule = task.recurringId ? view.recurring.find((r) => r.id === task.recurringId) : undefined;
   const taskHref = href({ name: 'week', week, taskId: task.id });
@@ -514,7 +514,7 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
         )}
       </span>
       {!done && !task.assignee && (
-        <HandOffButton task={task} week={week} agents={view.agents} className="row-hand" />
+        <HandOffButton task={task} week={week} agents={view.agents} today={today} className="row-hand" />
       )}
       <a className="btn btn-sm row-more" href={taskHref} aria-label={`More about ${task.title}`}>
         More

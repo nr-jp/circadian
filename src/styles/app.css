@@ -1770,6 +1770,49 @@ button.voice-head:hover {
   text-decoration: none;
 }
 
+/*
+ * The agent button is the one place a gradient marks something as AI. It uses the day's colour running into
+ * the next day's, the same gradient as the logo, so it stays inside the weekday colour system.
+ */
+.day-0 {
+  --day-next: var(--d1);
+}
+.day-1 {
+  --day-next: var(--d2);
+}
+.day-2 {
+  --day-next: var(--d3);
+}
+.day-3 {
+  --day-next: var(--d4);
+}
+.day-4 {
+  --day-next: var(--d5);
+}
+.day-5 {
+  --day-next: var(--d6);
+}
+.day-6 {
+  --day-next: var(--d0);
+}
+.btn-agent {
+  --wash: 16%;
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(
+        115deg,
+        color-mix(in srgb, var(--day) var(--wash), var(--ground)),
+        color-mix(in srgb, var(--day-next) var(--wash), var(--ground))
+      )
+      padding-box,
+    linear-gradient(115deg, var(--day), var(--day-next)) border-box;
+  color: var(--ink);
+}
+.btn-agent:hover:not(:disabled) {
+  --wash: 34%;
+  border-color: transparent;
+}
+
 /* ---------- access token ---------- */
 .sub-steps {
   display: flex;
@@ -1904,32 +1947,9 @@ button.voice-head:hover {
     padding: 0 16px;
     font-size: 15px;
   }
-  /*
-   * Phone rows: the title gets the full width. Its tags sit on a second line, with "Hand to agent" and
-   * "More" side by side at the end of that line.
-   */
-  .task-row {
-    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
-    column-gap: 8px;
-    padding-bottom: 8px;
-  }
-  .task-row .row-title {
-    grid-column: 3 / -1;
-    padding: 8px 6px 4px 0;
-  }
-  .task-row .row-meta {
-    align-self: center;
-    padding-bottom: 0;
-  }
-  .task-row .row-hand {
-    grid-column: 4;
-    grid-row: 2;
-    align-self: center;
-  }
-  .task-row .row-more {
-    grid-column: 5;
-    grid-row: 2;
-    align-self: center;
+  /* Phone rows show "More" only. "Hand to agent" is on the task itself, one tap in. */
+  .row-hand {
+    display: none;
   }
   .setup-side {
     padding-top: calc(16px + env(safe-area-inset-top));

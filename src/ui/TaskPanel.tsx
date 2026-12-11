@@ -99,7 +99,7 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
               onChange={(assignee) => assign(dispatch, week, task.id, assignee)}
             />
           ) : (
-            <HandOffButton task={task} week={week} agents={view.agents} />
+            <HandOffButton task={task} week={week} agents={view.agents} today={today} />
           )}
           {task.moves >= 2 && <Chip>Moved {task.moves} times</Chip>}
           {task.createdAt && <Chip>Created {formatStamp(task.createdAt)}</Chip>}

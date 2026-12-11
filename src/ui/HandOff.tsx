@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { handOff } from '../app/actions';
 import { useDispatch } from '../app/context';
 import { href } from '../app/router';
-import type { WeekId } from '../domain/dates';
+import { weekdayOf, type ISODate, type WeekId } from '../domain/dates';
 import type { Agent, Task } from '../domain/schema';
 import { Dialog } from './kit';
 
@@ -17,11 +17,14 @@ export function HandOffButton({
   task,
   week,
   agents,
+  today,
   className = '',
 }: {
   task: Task;
   week: WeekId;
   agents: Agent[];
+  /** The button wears the task's day running into the next, or today's when the task has no day. */
+  today: ISODate;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -29,7 +32,7 @@ export function HandOffButton({
     <>
       <button
         type="button"
-        className={`btn btn-sm ${className}`}
+        className={`btn btn-sm btn-agent day-${weekdayOf(task.day ?? today)} ${className}`}
         aria-label={`Hand to agent: ${task.title}`}
         onClick={() => setOpen(true)}
       >
