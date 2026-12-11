@@ -1904,9 +1904,32 @@ button.voice-head:hover {
     padding: 0 16px;
     font-size: 15px;
   }
-  /* Rows stay compact on a phone: "Hand to agent" is one tap further in, on the task itself. */
-  .row-hand {
-    display: none;
+  /*
+   * Phone rows: the title gets the full width. Its tags sit on a second line, with "Hand to agent" and
+   * "More" side by side at the end of that line.
+   */
+  .task-row {
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    column-gap: 8px;
+    padding-bottom: 8px;
+  }
+  .task-row .row-title {
+    grid-column: 3 / -1;
+    padding: 8px 6px 4px 0;
+  }
+  .task-row .row-meta {
+    align-self: center;
+    padding-bottom: 0;
+  }
+  .task-row .row-hand {
+    grid-column: 4;
+    grid-row: 2;
+    align-self: center;
+  }
+  .task-row .row-more {
+    grid-column: 5;
+    grid-row: 2;
+    align-self: center;
   }
   .setup-side {
     padding-top: calc(16px + env(safe-area-inset-top));
