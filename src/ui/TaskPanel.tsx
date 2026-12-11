@@ -20,6 +20,7 @@ import type { RepeatRule, Task } from '../domain/schema';
 import { findTask, recurringFor } from '../domain/selectors';
 import { paths } from '../domain/workspace';
 import { Arc } from './Arc';
+import { HandOffButton } from './HandOff';
 import { AgentSelect, Chip, NO_AUTOFILL, ProjectSelect, Segmented } from './kit';
 
 export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
@@ -50,7 +51,11 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
   if (!task) {
     return (
       <aside className="panel" aria-label="Task">
-        <a href={close}>Back to week</a>
+        <div className="panel-top">
+          <a className="btn btn-sm panel-back" href={close}>
+            <span aria-hidden="true">‹</span> Back to week
+          </a>
+        </div>
         <p className="muted">This task is no longer in this week. It may have been moved.</p>
       </aside>
     );
@@ -68,7 +73,9 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
       <a className="scrim" href={close} aria-label="Close task" tabIndex={-1} />
       <aside className="panel" aria-label={`Task: ${task.title}`}>
         <div className="panel-top">
-          <a href={close}>Back to week</a>
+          <a className="btn btn-sm panel-back" href={close}>
+            <span aria-hidden="true">‹</span> Back to week
+          </a>
           {task.day ? (
             <span className={`pill day-${weekdayOf(task.day)}`}>{formatLong(task.day)}</span>
           ) : (
@@ -85,11 +92,15 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
             prefix="Claude Project: "
             onChange={(projectId) => dispatch({ type: 'task.edit', week, id: task.id, projectId })}
           />
-          <AgentSelect
-            value={task.assignee ?? null}
-            agents={view.agents}
-            onChange={(assignee) => assign(dispatch, week, task.id, assignee)}
-          />
+          {task.assignee || done ? (
+            <AgentSelect
+              value={task.assignee ?? null}
+              agents={view.agents}
+              onChange={(assignee) => assign(dispatch, week, task.id, assignee)}
+            />
+          ) : (
+            <HandOffButton task={task} week={week} agents={view.agents} />
+          )}
           {task.moves >= 2 && <Chip>Moved {task.moves} times</Chip>}
           {task.createdAt && <Chip>Created {formatStamp(task.createdAt)}</Chip>}
         </div>

@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apply, bucket, pathsFor, type Command } from './commands';
-import {
-  agentsInUse,
-  byOwner,
-  captureOutcomes,
-  handOffState,
-  lastReport,
-  weekView,
-  wrapUpPlan,
-} from './selectors';
+import { captureOutcomes, handOffState, weekView, wrapUpPlan } from './selectors';
 import { Workspace, type Docs } from './workspace';
 
 const W50 = '2026-W50';
@@ -506,7 +498,6 @@ describe('handing tasks to agents', () => {
     const task = () => new Workspace(docs).week(W50).tasks[0]!;
     expect(task().assignedAt).toBe(later);
     expect(handOffState(task())).toBe('new');
-    expect(lastReport(task())).toBeUndefined();
     // Agents write times with their own offset; this one is an hour after the hand-off.
     const report = {
       id: 'm1',
@@ -516,24 +507,8 @@ describe('handing tasks to agents', () => {
     };
     docs = run(docs, { type: 'task.comment', week: W50, id: 'a', comment: report });
     expect(handOffState(task())).toBe('needsYou');
-    expect(lastReport(task())).toEqual(report);
     docs = run(docs, { type: 'task.assign', week: W50, id: 'a', assignee: null, at: later });
     expect(task().assignedAt).toBeUndefined();
-  });
-
-  it('splits a list by owner and knows when agents are in use', () => {
-    const empty = run({}, add('a', '2026-12-09'), add('b', '2026-12-09'));
-    expect(agentsInUse(new Workspace(empty), [W50])).toBe(false);
-    const docs = run(empty, { type: 'task.assign', week: W50, id: 'b', assignee: 'claude' });
-    const ws = new Workspace(docs);
-    const split = byOwner(weekView(ws, W50).days[2]!.tasks);
-    expect(split.mine.map((t) => t.id)).toEqual(['a']);
-    expect(split.handed.map((t) => t.id)).toEqual(['b']);
-    expect(agentsInUse(ws, [W50])).toBe(true);
-    expect(agentsInUse(ws, [W51])).toBe(false);
-    // An agent that is not on the list does not count.
-    const stranger = run(empty, { type: 'task.assign', week: W50, id: 'b', assignee: 'ghost' });
-    expect(agentsInUse(new Workspace(stranger), [W50])).toBe(false);
   });
 
   it('carries an assignee from a voice note through to the task', () => {

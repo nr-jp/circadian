@@ -109,16 +109,6 @@ export function projectName(ws: Workspace, id: string | null): string | null {
 /** The author name the person's own comments carry. Every other author is an agent. */
 export const PERSON = 'you';
 
-/** A list of tasks split by who does them. */
-export interface OwnerSplit {
-  mine: Task[];
-  handed: Task[];
-}
-
-export function byOwner(tasks: Task[]): OwnerSplit {
-  return { mine: tasks.filter((t) => !t.assignee), handed: tasks.filter((t) => t.assignee) };
-}
-
 export type HandOffState = 'new' | 'working' | 'needsYou' | 'done';
 
 /** Comments made after the hand-off, or all of them when the hand-off time is not known. */
@@ -137,32 +127,6 @@ export function handOffState(task: Task): HandOffState {
   const last = between[between.length - 1];
   if (last && last.author === task.assignee) return 'needsYou';
   return between.some((c) => c.author === task.assignee) ? 'working' : 'new';
-}
-
-/** The last thing the task's agent said on it since it was handed over. */
-export function lastReport(task: Task): Comment | undefined {
-  return sinceHandOff(task)
-    .filter((c) => c.author === task.assignee)
-    .pop();
-}
-
-export function agentName(ws: Workspace, id: string): string {
-  return ws.agents.find((agent) => agent.id === id)?.name ?? id;
-}
-
-/** True when a listed agent holds a task, or has written on one, in any of the given weeks. */
-export function agentsInUse(ws: Workspace, weeks: WeekId[]): boolean {
-  const ids = new Set(ws.agents.map((agent) => agent.id));
-  if (!ids.size) return false;
-  return weeks.some((week) =>
-    ws
-      .week(week)
-      .tasks.some(
-        (t) =>
-          t.status !== 'dropped' &&
-          ((t.assignee !== undefined && ids.has(t.assignee)) || t.comments.some((c) => ids.has(c.author))),
-      ),
-  );
 }
 
 /** One thing that came out of a voice note. */
