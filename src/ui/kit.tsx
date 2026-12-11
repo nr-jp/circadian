@@ -90,7 +90,12 @@ export const NO_AUTOFILL = {
   'data-form-type': 'other',
 } as const;
 
-/** The Claude Project as a tag you can click to change. */
+/**
+ * The Claude Project as a tag you can click to change.
+ *
+ * The tag shows its own text and lays the real menu over it, invisible. That keeps the menu's text at 16px,
+ * which stops iPhones zooming the page when it opens, without making the tag itself any bigger.
+ */
 export function ProjectSelect({
   value,
   projects,
@@ -102,9 +107,13 @@ export function ProjectSelect({
   onChange: (projectId: string | null) => void;
   prefix?: string;
 }) {
+  const current = projects.find((project) => project.id === value);
   return (
     <label className={`chip chip-select ${value ? '' : 'chip-empty'}`}>
       <span className="sr-only">Claude Project</span>
+      <span className="chip-label" aria-hidden="true">
+        {current ? `${prefix}${current.name}` : 'No Claude Project'}
+      </span>
       <select value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}>
         <option value="">No Claude Project</option>
         {projects
@@ -135,11 +144,16 @@ export function AgentSelect({
   // Keep showing an agent that has since been removed from the list, so the assignment is not silently lost.
   const options =
     value && !agents.some((agent) => agent.id === value) ? [...agents, { id: value, name: value }] : agents;
+  const current = options.find((agent) => agent.id === value);
+  const mine = compact ? 'Me' : 'Mine to do';
   return (
     <label className={`chip chip-select ${value ? 'chip-agent' : 'chip-empty'}`}>
       <span className="sr-only">Who does it</span>
+      <span className="chip-label" aria-hidden="true">
+        {current ? `${compact ? '' : 'Handed to '}${current.name}` : mine}
+      </span>
       <select value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}>
-        <option value="">{compact ? 'Me' : 'Mine to do'}</option>
+        <option value="">{mine}</option>
         {options.map((agent) => (
           <option key={agent.id} value={agent.id}>
             {compact ? '' : 'Handed to '}

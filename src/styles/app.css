@@ -852,15 +852,30 @@ a.row-title:hover {
   gap: 8px;
 }
 .chip-select {
-  padding: 0;
+  position: relative;
+}
+.chip-label {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip-select:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 .chip-select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 16px;
   min-height: 0;
-  padding: 5px 10px;
+  padding: 0;
   border: 0;
   border-radius: 999px;
   background: none;
-  font-size: 12px;
 }
 .quote {
   padding: 16px 18px;
@@ -1468,15 +1483,10 @@ a.row-title:hover {
 .row-comments {
   display: inline;
 }
-.chip-select {
-  padding: 0;
-}
 .chip-select select {
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
-  max-width: 180px;
-  text-overflow: ellipsis;
 }
 .chip-select:hover {
   box-shadow: inset 0 0 0 1px var(--edge);
@@ -1570,9 +1580,6 @@ button.voice-head:hover {
 }
 .panel-actions {
   margin-top: auto;
-}
-.chip-select select {
-  field-sizing: content;
 }
 
 .try {
@@ -2041,4 +2048,18 @@ button.voice-head:hover {
 }
 .first-time {
   margin-top: 12px;
+}
+
+/* ---------- touch screens ---------- */
+/*
+ * An iPhone zooms the whole page when a focused field's text is smaller than 16px, and an installed app
+ * stays zoomed afterwards, which pushes the layout off the right edge. So on touch screens every field is
+ * 16px, whatever its surroundings say. The task title is already larger and is left alone.
+ */
+@media (pointer: coarse) {
+  input:not(.title-input),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
