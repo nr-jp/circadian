@@ -196,17 +196,33 @@ function untouched(task: Task): boolean {
   );
 }
 
+/** Another open task of the same repeat that the person has put on the same day as this occurrence. */
+function standIn(doc: WeekDoc, task: Task): Task | undefined {
+  return doc.tasks.find(
+    (other) =>
+      other.id !== task.id &&
+      other.recurringId === task.recurringId &&
+      other.day === task.day &&
+      other.status === 'open' &&
+      !untouched(other),
+  );
+}
+
 /**
- * Occurrences the app created ahead of time that no longer belong: their rule was changed or removed, and
- * nobody has touched them. One that was ticked, moved or commented on is the person's now and is left alone.
+ * Occurrences the app created ahead of time that no longer belong, and that nobody has touched. Either their
+ * rule was changed or removed, or the person moved another task of the same repeat onto that day, which then
+ * stands in for it: a repeat never shows twice on one day. An occurrence that was ticked, moved or commented
+ * on is the person's now and is left alone.
  */
 export function staleOccurrences(ws: Workspace, week: WeekId): Task[] {
   const rules = new Map(ws.recurring.map((rule) => [rule.id, rule]));
-  return ws.week(week).tasks.filter((task) => {
+  const doc = ws.week(week);
+  return doc.tasks.filter((task) => {
     const { recurringId, occurrence } = task;
     if (!recurringId || !occurrence || !untouched(task)) return false;
     const rule = rules.get(recurringId);
-    return !rule || !occurrencesBetween(rule.rule, rule.start, occurrence, occurrence).length;
+    if (!rule || !occurrencesBetween(rule.rule, rule.start, occurrence, occurrence).length) return true;
+    return standIn(doc, task) !== undefined;
   });
 }
 
@@ -215,7 +231,20 @@ function materialize(ws: Workspace, week: WeekId): void {
   if (stale.length) {
     const cleared = ws.week(week);
     const gone = new Set(stale.map((task) => task.id));
-    const keys = new Set(stale.map((task) => occurrenceKey(task.recurringId ?? '', task.occurrence ?? '')));
+    // A task that stands in for an occurrence becomes that occurrence, and its day stays marked as made.
+    const kept = new Set<string>();
+    for (const task of cleared.tasks) {
+      if (!gone.has(task.id)) continue;
+      const other = standIn(cleared, task);
+      if (!other || !task.occurrence) continue;
+      other.occurrence = task.occurrence;
+      kept.add(occurrenceKey(task.recurringId ?? '', task.occurrence));
+    }
+    const keys = new Set(
+      stale
+        .map((task) => occurrenceKey(task.recurringId ?? '', task.occurrence ?? ''))
+        .filter((key) => !kept.has(key)),
+    );
     cleared.tasks = cleared.tasks.filter((task) => !gone.has(task.id));
     cleared.generated = cleared.generated.filter((key) => !keys.has(key));
     ws.saveWeek(cleared);

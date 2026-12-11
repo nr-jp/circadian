@@ -143,6 +143,74 @@ describe('moving a repeating task', () => {
   });
 });
 
+describe('a repeat never shows twice on one day', () => {
+  it('lets a task moved onto the next occurrence stand in for it', () => {
+    const app = world();
+    app.add('a', '2026-12-10');
+    app.repeat('a', weekly);
+    app.open(W51);
+    app.move('a', '2026-12-17'); // a week late, onto next Thursday's
+    app.open(W51);
+    expect(app.series(W51)).toEqual(['2026-12-17']);
+    expect(app.find('a').task).toMatchObject({ day: '2026-12-17', occurrence: '2026-12-17' });
+    app.open(W51);
+    app.open(W52);
+    expect(app.series(W51)).toEqual(['2026-12-17']);
+    expect(app.series(W52)).toEqual(['2026-12-24']);
+  });
+
+  it('repairs the doubles the old bug left behind', () => {
+    // As found in real data: the original moved to Tuesday, the rule set to Tuesdays, and copies made on
+    // Tuesday, Wednesday and Friday along the way.
+    const app = world();
+    const copy = (date: string) => ({
+      id: `r1-${date}`,
+      title: 'Take out the bins',
+      status: 'open',
+      day: date,
+      order: 0,
+      projectId: null,
+      createdAt: `${date}T00:00:00.000Z`,
+      comments: [],
+      moves: 0,
+      recurringId: 'r1',
+      occurrence: date,
+    });
+    app.dispatch({
+      type: 'files.write',
+      files: {
+        'recurring.json': JSON.stringify([
+          {
+            id: 'r1',
+            title: 'Take out the bins',
+            projectId: null,
+            rule: on(1),
+            start: '2026-12-11',
+            createdAt: '',
+          },
+        ]),
+        'weeks/2026-W51.json': JSON.stringify({
+          week: W51,
+          tasks: [
+            copy('2026-12-18'),
+            copy('2026-12-16'),
+            { ...copy('2026-12-15'), id: 'a', occurrence: '2026-12-11', moves: 2 },
+            copy('2026-12-15'),
+          ],
+          generated: ['r1@2026-12-18', 'r1@2026-12-16', 'r1@2026-12-15'],
+        }),
+      },
+    });
+    app.open(W51);
+    app.open(W52);
+    expect(app.series(W51)).toEqual(['2026-12-15']);
+    expect(app.find('a').task).toMatchObject({ day: '2026-12-15', occurrence: '2026-12-15' });
+    expect(app.series(W52)).toEqual(['2026-12-22']);
+    app.open(W51);
+    expect(app.series(W51)).toEqual(['2026-12-15']);
+  });
+});
+
 describe('copies made ahead of time', () => {
   it('go away when the repeat is switched off, unless they were touched', () => {
     const app = world();
