@@ -20,6 +20,7 @@ import type {
   TaskStatus,
   WeekDoc,
 } from './schema';
+import { arrange, release } from './dividers';
 import { paths, Workspace } from './workspace';
 
 export type Command =
@@ -36,7 +37,25 @@ export type Command =
     }
   | { type: 'task.edit'; week: WeekId; id: string; title?: string; projectId?: string | null }
   | { type: 'task.status'; week: WeekId; id: string; status: TaskStatus; at: string }
-  | { type: 'task.move'; from: WeekId; to: WeekId; id: string; day: ISODate | null; before?: string | null }
+  | {
+      type: 'task.move';
+      from: WeekId;
+      to: WeekId;
+      id: string;
+      day: ISODate | null;
+      before?: string | null;
+      /** The divider the task was dropped directly under. That line then sits above this task. */
+      under?: string;
+    }
+  /**
+   * Dividers split a day into chunks. `before` is the task the line sits above. `rows` is that day as it
+   * is on screen after the change, task ids and line keys from top to bottom, so finished tasks that have
+   * sunk to the bottom of a chunk stay on the side of the line they are shown on.
+   */
+  | { type: 'divider.add'; week: WeekId; id: string; before: string; label?: string; rows?: string[] }
+  | { type: 'divider.move'; week: WeekId; id: string; before: string; rows?: string[] }
+  | { type: 'divider.label'; week: WeekId; id: string; label: string }
+  | { type: 'divider.remove'; week: WeekId; id: string }
   | { type: 'task.assign'; week: WeekId; id: string; assignee: string | null; at?: string }
   | {
       /** Hands a task to an agent in one step: who, which day, and what the person wants them to know. */
@@ -113,6 +132,10 @@ export function pathsFor(command: Command): string[] {
     case 'task.comment':
     case 'task.commentEdit':
     case 'task.commentDelete':
+    case 'divider.add':
+    case 'divider.move':
+    case 'divider.label':
+    case 'divider.remove':
       return [paths.week(command.week)];
     case 'task.move':
       return [...new Set([paths.week(command.from), paths.week(command.to)])];
@@ -346,11 +369,56 @@ export function apply(ws: Workspace, command: Command): void {
       const task = from.tasks.find((t) => t.id === command.id);
       if (!task) return;
       const to = command.from === command.to ? from : ws.week(command.to);
+      // A line above the task stays where it is. The task does not carry it along.
+      release(from, task);
       if (to !== from || task.day !== command.day) task.moves += 1;
       if (to !== from) from.tasks = from.tasks.filter((t) => t.id !== task.id);
       place(to, task, command.day, command.before);
+      const line = command.under ? to.dividers.find((d) => d.id === command.under) : undefined;
+      if (line) line.before = task.id;
       ws.saveWeek(from);
       if (to !== from) ws.saveWeek(to);
+      return;
+    }
+    case 'divider.add': {
+      const doc = ws.week(command.week);
+      const task = doc.tasks.find((t) => t.id === command.before && t.status !== 'dropped');
+      if (!task || doc.dividers.some((d) => d.id === command.id)) return;
+      if (!command.rows && doc.dividers.some((d) => d.before === task.id)) return;
+      const label = command.label?.replace(/\s+/g, ' ').trim();
+      doc.dividers.push({ id: command.id, before: task.id, ...(label ? { label } : {}) });
+      if (command.rows) arrange(doc, task.day, command.rows);
+      ws.saveWeek(doc);
+      return;
+    }
+    case 'divider.move': {
+      const doc = ws.week(command.week);
+      const line = doc.dividers.find((d) => d.id === command.id);
+      const task = doc.tasks.find((t) => t.id === command.before && t.status !== 'dropped');
+      const from = doc.tasks.find((t) => t.id === line?.before);
+      // A line stays within its day, and never lands on a task that already has one.
+      if (!line || !task || !from || from.day !== task.day) return;
+      if (doc.dividers.some((d) => d !== line && d.before === task.id)) return;
+      line.before = task.id;
+      if (command.rows) arrange(doc, task.day, command.rows);
+      ws.saveWeek(doc);
+      return;
+    }
+    case 'divider.label': {
+      const doc = ws.week(command.week);
+      const line = doc.dividers.find((d) => d.id === command.id);
+      const label = command.label.replace(/\s+/g, ' ').trim();
+      if (!line || (line.label ?? '') === label) return;
+      if (label) line.label = label;
+      else delete line.label;
+      ws.saveWeek(doc);
+      return;
+    }
+    case 'divider.remove': {
+      const doc = ws.week(command.week);
+      if (!doc.dividers.some((d) => d.id === command.id)) return;
+      doc.dividers = doc.dividers.filter((d) => d.id !== command.id);
+      ws.saveWeek(doc);
       return;
     }
     case 'task.comment': {
@@ -607,6 +675,14 @@ export function describe(command: Command): string {
       return command.assignee ? `Hand task to ${command.assignee}` : 'Take task back';
     case 'task.handOff':
       return `Hand task to ${command.assignee}`;
+    case 'divider.add':
+      return 'Add divider';
+    case 'divider.move':
+      return 'Move divider';
+    case 'divider.label':
+      return command.label.trim() ? `Name divider: ${command.label.trim()}` : 'Clear divider name';
+    case 'divider.remove':
+      return 'Remove divider';
     case 'task.comment':
       return 'Comment on task';
     case 'task.commentEdit':

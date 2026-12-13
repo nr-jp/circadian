@@ -35,10 +35,11 @@ export function moveTask(
   id: string,
   target: { day: ISODate } | { unsortedIn: WeekId },
   before?: string | null,
+  under?: string,
 ): WeekId {
   const day = 'day' in target ? target.day : null;
   const to = 'day' in target ? weekIdOf(target.day) : target.unsortedIn;
-  dispatch({ type: 'task.move', from, to, id, day, before });
+  dispatch({ type: 'task.move', from, to, id, day, before, ...(under ? { under } : {}) });
   return to;
 }
 

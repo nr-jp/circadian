@@ -1,8 +1,18 @@
 /** Read-only questions the screens ask of the data. */
 import { addDays, today, weekDays, weekdayOf, type ISODate, type WeekId, type Weekday } from './dates';
 import { bucket } from './commands';
+import { lineKey } from './dividers';
 import { nextOccurrence, shortLabel } from './recurrence';
-import type { CalendarEvent, ClaudeLink, Comment, Entry, InboxItem, Recurring, Task } from './schema';
+import type {
+  CalendarEvent,
+  ClaudeLink,
+  Comment,
+  Divider,
+  Entry,
+  InboxItem,
+  Recurring,
+  Task,
+} from './schema';
 import type { Workspace } from './workspace';
 
 export interface DayView {
@@ -20,6 +30,8 @@ export interface WeekView {
   week: WeekId;
   days: DayView[];
   unsorted: Task[];
+  /** The lines between tasks, for every day of the week. */
+  dividers: Divider[];
   open: number;
 }
 
@@ -63,7 +75,7 @@ export function weekView(ws: Workspace, week: WeekId): WeekView {
   });
   const unsorted = bucket(doc, null);
   const open = doc.tasks.filter((t) => t.status === 'open').length;
-  return { week, days, unsorted, open };
+  return { week, days, unsorted, dividers: doc.dividers, open };
 }
 
 export function findTask(ws: Workspace, week: WeekId, id: string): Task | undefined {
@@ -127,6 +139,36 @@ export function doneLast(tasks: Task[], hold: ReadonlySet<string> = new Set()): 
     ...tasks.filter((task) => !sunk(task)),
     ...tasks.filter(sunk).sort((a, b) => finished(a) - finished(b)),
   ];
+}
+
+/** One row of a day's list: a task, or a line between two tasks. */
+export type DayRow = { kind: 'task'; task: Task } | { kind: 'divider'; divider: Divider };
+
+/** How a row is named in a day's list. A task goes by its id. */
+export const rowKey = (row: DayRow) => (row.kind === 'task' ? row.task.id : lineKey(row.divider.id));
+
+/**
+ * A day's tasks with the lines between them, top to bottom as shown. `tasks` is the day as stored. Each
+ * line starts a new chunk, and a finished task sinks to the bottom of its own chunk, not of the whole day.
+ */
+export function dayRows(tasks: Task[], dividers: Divider[], hold: ReadonlySet<string> = new Set()): DayRow[] {
+  const lines = new Map(dividers.map((divider) => [divider.before, divider]));
+  const rows: DayRow[] = [];
+  let chunk: Task[] = [];
+  const close = () => {
+    for (const task of doneLast(chunk, hold)) rows.push({ kind: 'task', task });
+    chunk = [];
+  };
+  tasks.forEach((task, index) => {
+    const line = index > 0 ? lines.get(task.id) : undefined;
+    if (line) {
+      close();
+      rows.push({ kind: 'divider', divider: line });
+    }
+    chunk.push(task);
+  });
+  close();
+  return rows;
 }
 
 /** The author name the person's own comments carry. Every other author is an agent. */

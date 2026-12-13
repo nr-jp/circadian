@@ -142,6 +142,7 @@ with that `projectId` are your context: its open tasks, its entries, and the voi
       ]
     }
   ],
+  "dividers": [{ "id": "d7k2m4q9xa", "before": "t5h2k9a1bc", "label": "After lunch" }],
   "generated": []
 }
 ```
@@ -158,6 +159,12 @@ with that `projectId` are your context: its open tasks, its entries, and the voi
   and add 1 to `moves`.
 - When you comment, set `author` to your own name in lower case (`claude`, `dot`, `muse`). If the comment came from a voice note, add that note's id as
   `captureId`, so the app can show where the note ended up.
+- `dividers` are lines the person puts between tasks to split a day into chunks. They are not tasks: do not
+  count them, work on them or report on them. `before` is the `id` of the task the line sits above, and
+  `label` is an optional name for the tasks under it. To put a task in a named chunk ("after lunch"), give
+  it an `order` between the last task of that chunk and the task after it. A fraction is fine. Do not add, move, rename or remove a divider unless
+  the person asks. If you move or drop the task a divider points at, point the divider at the next task of
+  that day, or remove it if there is none.
 - Leave `generated`, `recurringId`, `occurrence` and `missed` alone. The app manages recurring tasks.
 
 ### `entries.json`: notes, decisions and references

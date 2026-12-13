@@ -20,11 +20,16 @@ export function Rename({
   value,
   label,
   className = '',
+  placeholder,
+  allowEmpty = false,
   onSave,
 }: {
   value: string;
   label: string;
   className?: string;
+  /** Shown while there are no words, for something that may be left without a name. */
+  placeholder?: string;
+  allowEmpty?: boolean;
   onSave: (value: string) => void;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -39,7 +44,7 @@ export function Rename({
     const el = ref.current;
     if (!el) return;
     const clean = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
-    const keep = !cancelled.current && clean !== '';
+    const keep = !cancelled.current && (allowEmpty || clean !== '');
     cancelled.current = false;
     // Whatever was typed or pasted, it goes back to holding plain words only.
     el.textContent = keep ? clean : value;
@@ -54,8 +59,9 @@ export function Rename({
       ref={ref}
       className={`row-rename ${className}`}
       role="textbox"
-      aria-label={`${label}: ${value}`}
-      title="Click to rename"
+      aria-label={value ? `${label}: ${value}` : label}
+      data-placeholder={placeholder}
+      title={value || !placeholder ? 'Click to rename' : undefined}
       contentEditable="plaintext-only"
       suppressContentEditableWarning
       spellCheck

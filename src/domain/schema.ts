@@ -76,9 +76,20 @@ const task = z.object({
 export type Task = z.output<typeof task>;
 export type TaskStatus = Task['status'];
 
+const divider = z.object({
+  id: z.string().min(1),
+  /** The task this line sits directly above, in that task's day. */
+  before: z.string(),
+  /** An optional name for the tasks under the line. */
+  label: z.string().optional().catch(undefined),
+});
+/** A line between two tasks that splits a day into chunks. It is not a task. See dividers.ts. */
+export type Divider = z.output<typeof divider>;
+
 export const weekDoc = z.object({
   week: weekId,
   tasks: lenientArray(task).default([]),
+  dividers: lenientArray(divider).default([]),
   /** Recurring occurrences already created for this week, as `recurringId@date`, so they are never created twice. */
   generated: z.array(z.string()).catch([]).default([]),
 });

@@ -6,6 +6,7 @@
  */
 import type { z } from 'zod';
 import type { WeekId } from './dates';
+import { settle } from './dividers';
 import {
   agentsDoc,
   calendarsDoc,
@@ -94,12 +95,30 @@ export class Workspace {
   }
 
   week(week: WeekId): WeekDoc {
-    const doc = this.read(paths.week(week), weekDoc, () => ({ week, tasks: [], generated: [] }));
+    const doc = this.read(paths.week(week), weekDoc, () => ({
+      week,
+      tasks: [],
+      dividers: [],
+      generated: [],
+    }));
     doc.week = week;
     return doc;
   }
   saveWeek(doc: WeekDoc): void {
-    this.write(paths.week(doc.week), doc);
+    const path = paths.week(doc.week);
+    // Lines between tasks follow the tasks. Whatever a change did, they are put right before it is saved.
+    if (doc.dividers.length) settle(doc, this.stored(path));
+    this.write(path, doc);
+  }
+
+  /** The week as it stands in its file, before the change being made now. */
+  private stored(path: string): WeekDoc | undefined {
+    try {
+      const result = weekDoc.safeParse(JSON.parse(this.text(path) ?? ''));
+      return result.success ? result.data : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   get meta(): MetaDoc | null {

@@ -766,6 +766,141 @@ a.row-title:hover {
   text-decoration: none;
   color: var(--ink);
 }
+/* ---------- dividers ---------- */
+/*
+ * A line between two tasks that splits a day into chunks. It wears the day's colour, like everything else
+ * that belongs to a day, and has nothing to tick: it is not a task.
+ */
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 12px 0 18px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--day) 10%, var(--ground));
+}
+.divider .grip {
+  opacity: 0.55;
+}
+.divider-line {
+  flex: 1;
+  min-width: 24px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--day);
+}
+.divider-name {
+  flex: none;
+  max-width: 70%;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+.divider-name.row-rename:hover {
+  background: color-mix(in srgb, var(--ground) 70%, transparent);
+}
+/* A line with no name shows only the line, until the pointer or the cursor is on it. */
+.divider-name:empty {
+  margin-right: -12px;
+  padding-left: 0;
+  padding-right: 0;
+}
+.divider:hover .divider-name:empty,
+.divider-name:empty:focus {
+  margin-right: -8px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.divider:hover .divider-name:empty::before,
+.divider-name:empty:focus::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  font-weight: 400;
+}
+.divider-remove {
+  display: none;
+  border: 0;
+  padding: 6px 0 6px 4px;
+  background: none;
+  color: var(--ink);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.divider:hover .divider-remove,
+.divider:focus-within .divider-remove {
+  display: block;
+}
+.overlay .divider {
+  border: 1px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+/*
+ * The gap above a task offers "+ Divider" once the pointer has rested on it. The strip is only as tall as
+ * the space between two rows, so it never covers anything that can be clicked.
+ */
+.task-row {
+  position: relative;
+}
+.divide {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  top: -6px;
+  height: 11px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  opacity: 0;
+  cursor: pointer;
+}
+.divide::before {
+  content: '';
+  position: absolute;
+  left: 18px;
+  right: 12px;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.divide span {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--ground);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.divide:hover {
+  opacity: 1;
+  transition: opacity 0.12s 0.25s;
+}
+.divide:hover span {
+  pointer-events: auto;
+}
+/* Not on touch screens, where there is no pointer to rest, and not while something is being dragged. */
+@media (hover: none) {
+  .divide {
+    display: none;
+  }
+}
+body:has(.row-dragging) .divide {
+  display: none;
+}
+
 /* A finished task stays struck through when the pointer is over it. */
 a.row-done:hover {
   text-decoration: line-through;
@@ -1390,6 +1525,14 @@ a.row-done:hover {
     padding: 6px 6px 6px 12px;
     gap: 10px;
   }
+  .divider {
+    padding: 0 10px 0 12px;
+    gap: 10px;
+  }
+  .divide::before {
+    left: 12px;
+    right: 6px;
+  }
   .task-row {
     display: grid;
     grid-template-columns: auto auto minmax(0, 1fr) auto;
@@ -1944,9 +2087,15 @@ button.voice-head:hover {
   textarea {
     font-size: 16px !important;
   }
-  /* The task's name on a row is typed in too, so it follows the same rule. */
+  /* The task's name on a row is typed in too, so it follows the same rule. So does a divider's name. */
   .row-rename {
     font-size: 16px;
+  }
+  .divider {
+    min-height: 38px;
+  }
+  .divider-name {
+    letter-spacing: 0;
   }
 }
 

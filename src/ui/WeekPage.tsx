@@ -34,6 +34,8 @@ import { addTask, assign, moveTask, setDone, type Dispatch } from '../app/action
 import { useApp, useData, useDispatch } from '../app/context';
 import { href } from '../app/router';
 import { missingOccurrences, staleOccurrences } from '../domain/commands';
+import { lineKey } from '../domain/dividers';
+import { newId } from '../domain/ids';
 import {
   addDays,
   formatDayMonth,
@@ -49,8 +51,17 @@ import {
   type WeekId,
 } from '../domain/dates';
 import { shortLabel } from '../domain/recurrence';
-import type { CalendarEvent, Task } from '../domain/schema';
-import { doneLast, handOffState, nextDay, weekView, wrapUpPlan, type DayView } from '../domain/selectors';
+import type { CalendarEvent, Divider, Task } from '../domain/schema';
+import {
+  dayRows,
+  handOffState,
+  nextDay,
+  rowKey,
+  weekView,
+  wrapUpPlan,
+  type DayRow,
+  type DayView,
+} from '../domain/selectors';
 import { paths, type Workspace } from '../domain/workspace';
 import { Arc } from './Arc';
 import { Cheer } from './Cheer';
@@ -168,10 +179,22 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
     );
 
   const planned = weekView(workspace, week);
+  // Every list as it is shown: tasks in their chunks, finished ones at the bottom of each, lines between.
+  const rowsOf = (tasks: Task[]) => dayRows(tasks, planned.dividers, holding);
+  const tasksIn = (rows: DayRow[]) => rows.flatMap((row) => (row.kind === 'task' ? [row.task] : []));
+  const lists = [
+    { day: null as ISODate | null, stored: planned.unsorted, rows: rowsOf(planned.unsorted) },
+    ...planned.days.map((day) => ({
+      day: day.date as ISODate | null,
+      stored: day.tasks,
+      rows: rowsOf(day.tasks),
+    })),
+  ];
+  const rowsFor = (day: ISODate | null) => lists.find((list) => list.day === day)?.rows ?? [];
   const view = {
     ...planned,
-    unsorted: doneLast(planned.unsorted, holding),
-    days: planned.days.map((day) => ({ ...day, tasks: doneLast(day.tasks, holding) })),
+    unsorted: tasksIn(rowsFor(null)),
+    days: planned.days.map((day) => ({ ...day, tasks: tasksIn(rowsFor(day.date)) })),
   };
   const plan = wrapUpPlan(workspace, week);
   const left = plan.moving.length + plan.recurring.length;
@@ -179,8 +202,7 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
   const wrapTarget = isPast ? current : shiftWeek(week, 1);
   const showBanner = left > 0 && (isPast || (week === current && todayIndex >= 4));
   const context: RowContext = { week, today, view: workspace, dispatch, hold };
-  const allTasks = [...view.unsorted, ...view.days.flatMap((day) => day.tasks)];
-  const draggedTask = allTasks.find((task) => task.id === dragging);
+  const dragged = lists.flatMap((list) => list.rows).find((row) => rowKey(row) === dragging);
   const synced = workspace.events.syncedAt;
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
@@ -188,31 +210,54 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
     if (!over) return;
     const id = String(active.id);
     const target = String(over.id);
-    const task = allTasks.find((t) => t.id === id);
-    if (!task) return;
+    const home = lists.find((list) => list.rows.some((row) => rowKey(row) === id));
+    const moved = home?.rows.find((row) => rowKey(row) === id);
+    if (!home || !moved) return;
     if (target === 'week:next' || target === 'week:prev') {
-      moveTask(dispatch, week, id, { unsortedIn: shiftWeek(week, target === 'week:next' ? 1 : -1) });
+      if (moved.kind === 'task')
+        moveTask(dispatch, week, id, { unsortedIn: shiftWeek(week, target === 'week:next' ? 1 : -1) });
       return;
     }
-    const listOf = (day: ISODate | null) =>
-      day ? (view.days.find((d) => d.date === day)?.tasks ?? []) : view.unsorted;
-    let day: ISODate | null;
-    let before: string | null = null;
-    if (target.startsWith('bucket:')) {
-      day = target === UNSORTED ? null : target.slice(7);
-      const list = listOf(day);
-      if (task.day === day && list[list.length - 1]?.id === id) return;
-    } else {
-      const overTask = allTasks.find((t) => t.id === target);
-      if (!overTask || overTask.id === id) return;
-      day = overTask.day;
-      const list = listOf(day);
-      const from = list.findIndex((t) => t.id === id);
-      const to = list.findIndex((t) => t.id === target);
+    // Where it lands: a list, and a place among that list's other rows.
+    const onList = target.startsWith('bucket:');
+    const dest = onList
+      ? lists.find((list) => bucketId(list.day) === target)
+      : lists.find((list) => list.rows.some((row) => rowKey(row) === target));
+    if (!dest || target === id) return;
+    const rest = dest.rows.filter((row) => row !== moved);
+    let index = rest.length;
+    if (!onList) {
+      const from = dest === home ? dest.rows.indexOf(moved) : -1;
+      const to = dest.rows.findIndex((row) => rowKey(row) === target);
       // Dragging down within a list lands after the row you drop on; otherwise before it.
-      before = from >= 0 && from < to ? (list[to + 1]?.id ?? null) : target;
+      index = rest.findIndex((row) => rowKey(row) === target) + (from >= 0 && from < to ? 1 : 0);
     }
-    moveTask(dispatch, week, id, day ? { day } : { unsortedIn: week }, before);
+    if (dest === home && home.rows.indexOf(moved) === index) return;
+    const above = rest[index - 1];
+    const below = rest[index];
+
+    if (moved.kind === 'divider') {
+      // A line stays in its day, and needs a task on each side of it.
+      if (dest !== home || above?.kind !== 'task' || below?.kind !== 'task') return;
+      const rows = [...rest.slice(0, index), moved, ...rest.slice(index)].map(rowKey);
+      dispatch({ type: 'divider.move', week, id: moved.divider.id, before: below.task.id, rows });
+      return;
+    }
+
+    let before: string | null = below?.kind === 'task' ? below.task.id : null;
+    let under: string | undefined;
+    if (above?.kind === 'divider') {
+      // Dropped right under a line: the task becomes the first of that chunk.
+      if (above.divider.before === id) return;
+      before = above.divider.before;
+      under = above.divider.id;
+    } else if (below?.kind === 'divider') {
+      // Dropped right above a line: the task ends the chunk before it. If it was the task that line sat
+      // on, the line moves to the task after it, so that is the one to land in front of.
+      const after = dest.stored[dest.stored.findIndex((task) => task.id === id) + 1];
+      before = below.divider.before === id ? (after?.id ?? null) : below.divider.before;
+    }
+    moveTask(dispatch, week, id, dest.day ? { day: dest.day } : { unsortedIn: week }, before, under);
   };
 
   return (
@@ -275,7 +320,7 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
         title="Unsorted"
         note="No day yet. Drag onto a day when you know."
         count={view.unsorted.length ? `${view.unsorted.length} open` : ''}
-        tasks={view.unsorted}
+        rows={rowsFor(null)}
         context={context}
       >
         <AddTask
@@ -296,6 +341,7 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
           <DaySection
             key={day.date}
             day={day}
+            rows={rowsFor(day.date)}
             isToday={isToday}
             collapsed={collapsed}
             onToggle={() => setShown({ ...shown, [day.date]: collapsed })}
@@ -306,7 +352,15 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
       })}
 
       <DragOverlay>
-        {draggedTask && <ul className="rows overlay">{<RowBody task={draggedTask} context={context} />}</ul>}
+        {dragged && (
+          <ul className="rows overlay">
+            {dragged.kind === 'task' ? (
+              <RowBody task={dragged.task} context={context} />
+            ) : (
+              <DividerBody divider={dragged.divider} />
+            )}
+          </ul>
+        )}
       </DragOverlay>
 
       {wrapping && <WrapUpDialog from={week} to={wrapTarget} onClose={() => setWrapping(false)} />}
@@ -368,6 +422,7 @@ function countLabel(open: number, done: number): string {
 
 function DaySection({
   day,
+  rows,
   isToday,
   collapsed,
   onToggle,
@@ -375,6 +430,7 @@ function DaySection({
   context,
 }: {
   day: DayView;
+  rows: DayRow[];
   isToday: boolean;
   collapsed: boolean;
   onToggle: () => void;
@@ -393,7 +449,7 @@ function DaySection({
       note={formatDayMonth(day.date)}
       badge={isToday ? 'Today' : undefined}
       count={countLabel(day.open, day.done)}
-      tasks={collapsed ? [] : day.tasks}
+      rows={collapsed ? [] : rows}
       events={collapsed ? [] : day.events}
       context={context}
       onHeaderClick={canToggle ? onToggle : undefined}
@@ -427,7 +483,7 @@ interface SectionProps {
   note?: string;
   badge?: string;
   count: string;
-  tasks: Task[];
+  rows: DayRow[];
   events?: CalendarEvent[];
   context: RowContext;
   action?: ReactNode;
@@ -444,7 +500,7 @@ function Section({
   note,
   badge,
   count,
-  tasks,
+  rows,
   events = [],
   context,
   action,
@@ -478,11 +534,25 @@ function Section({
           ))}
         </ul>
       )}
-      <SortableContext items={tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={rows.map(rowKey)} strategy={verticalListSortingStrategy}>
         <ul className="rows">
-          {tasks.map((task) => (
-            <TaskRow key={task.id} task={task} context={context} />
-          ))}
+          {rows.map((row, index) =>
+            row.kind === 'divider' ? (
+              <DividerRow key={rowKey(row)} divider={row.divider} context={context} />
+            ) : (
+              <TaskRow
+                key={row.task.id}
+                task={row.task}
+                context={context}
+                // A line can go in above any task that has another task right above it.
+                onDivide={
+                  rows[index - 1]?.kind === 'task'
+                    ? () => addDivider(context.dispatch, context.week, rows, index)
+                    : undefined
+                }
+              />
+            ),
+          )}
         </ul>
       </SortableContext>
       {children}
@@ -490,9 +560,82 @@ function Section({
   );
 }
 
-function TaskRow({ task, context }: { task: Task; context: RowContext }) {
+/** Puts a new line above the row at `index`, keeping every other row where it is shown. */
+function addDivider(dispatch: Dispatch, week: WeekId, rows: DayRow[], index: number): void {
+  const below = rows[index];
+  if (below?.kind !== 'task') return;
+  const id = newId();
+  const keys = rows.map(rowKey);
+  keys.splice(index, 0, lineKey(id));
+  dispatch({ type: 'divider.add', week, id, before: below.task.id, rows: keys });
+}
+
+/**
+ * A line between two tasks, splitting the day into chunks. It can be named, dragged to another gap in its
+ * day, or removed. It is not a task: there is nothing to tick.
+ */
+function DividerRow({ divider, context }: { divider: Divider; context: RowContext }) {
+  const { week, dispatch } = context;
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({ id: lineKey(divider.id) });
+  const name = divider.label ? `Divider: ${divider.label}` : 'Divider';
+  return (
+    <li
+      ref={setNodeRef}
+      className={`divider ${isDragging ? 'row-dragging' : ''}`}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      aria-label={name}
+      // A tap anywhere on the band starts naming it, which also brings up Remove on a touch screen.
+      onClick={(event) => {
+        if (event.target instanceof HTMLElement && !event.target.closest('button, [contenteditable]'))
+          event.currentTarget.querySelector<HTMLElement>('.divider-name')?.focus();
+      }}
+    >
+      <button
+        ref={setActivatorNodeRef}
+        type="button"
+        className="grip"
+        aria-label={`Move ${name.toLowerCase()}`}
+        {...attributes}
+        {...listeners}
+      />
+      <Rename
+        value={divider.label ?? ''}
+        label="Divider name"
+        className="divider-name"
+        placeholder="Name"
+        allowEmpty
+        onSave={(label) => dispatch({ type: 'divider.label', week, id: divider.id, label })}
+      />
+      <span className="divider-line" aria-hidden="true" />
+      <button
+        type="button"
+        className="divider-remove"
+        onClick={() => dispatch({ type: 'divider.remove', week, id: divider.id })}
+      >
+        Remove
+      </button>
+    </li>
+  );
+}
+
+/** The line as shown under the pointer while dragging. */
+function DividerBody({ divider }: { divider: Divider }) {
+  return (
+    <li className="divider">
+      <span className="grip" aria-hidden="true" />
+      {divider.label && <span className="divider-name">{divider.label}</span>}
+      <span className="divider-line" aria-hidden="true" />
+    </li>
+  );
+}
+
+function TaskRow({ task, context, onDivide }: { task: Task; context: RowContext; onDivide?: () => void }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: task.id });
+  // The gap above a row offers a line only once the pointer has rested there, so sweeping down the list
+  // neither flashes it nor adds one by accident.
+  const rested = useRef(0);
   return (
     <li
       ref={setNodeRef}
@@ -503,6 +646,18 @@ function TaskRow({ task, context }: { task: Task; context: RowContext }) {
         viewTransitionName: rowName(task.id),
       }}
     >
+      {onDivide && (
+        <button
+          type="button"
+          className="divide"
+          tabIndex={-1}
+          aria-label={`Add a divider above ${task.title}`}
+          onPointerEnter={() => (rested.current = Date.now())}
+          onClick={() => Date.now() - rested.current > 250 && onDivide()}
+        >
+          <span>+ Divider</span>
+        </button>
+      )}
       <button
         ref={setActivatorNodeRef}
         type="button"
@@ -572,7 +727,6 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
         onSave={(title) => dispatch({ type: 'task.edit', week, id: task.id, title })}
       />
       <span className="row-meta">
-        {task.moves >= 2 && !done && <Chip className="hide-narrow">Moved {task.moves} times</Chip>}
         {rule && (
           <Chip>
             <Arc size={13} day={0} weight={20} mono track={false} />
