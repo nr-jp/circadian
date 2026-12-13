@@ -1,5 +1,5 @@
 /** Small shared pieces of interface. */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { weekdayOf } from '../domain/dates';
 import { useApp } from '../app/context';
 import { Arc, Loader } from './Arc';
@@ -10,6 +10,70 @@ export function useTodayIndex() {
 
 export function Chip({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <span className={`chip ${className}`}>{children}</span>;
+}
+
+/**
+ * Words that are typed over where they sit. Click them and type: Enter or clicking away saves, Escape puts
+ * the old words back, and nothing at all is never saved.
+ */
+export function Rename({
+  value,
+  label,
+  className = '',
+  onSave,
+}: {
+  value: string;
+  label: string;
+  className?: string;
+  onSave: (value: string) => void;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const cancelled = useRef(false);
+  // The words are put in by hand and not by React, so a refresh in the background never fights the typing.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el) el.textContent = value;
+  }, [value]);
+
+  const finish = () => {
+    const el = ref.current;
+    if (!el) return;
+    const clean = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const keep = !cancelled.current && clean !== '';
+    cancelled.current = false;
+    // Whatever was typed or pasted, it goes back to holding plain words only.
+    el.textContent = keep ? clean : value;
+    el.scrollLeft = 0;
+    const selection = window.getSelection();
+    if (selection && el.contains(selection.anchorNode)) selection.removeAllRanges();
+    if (keep && clean !== value) onSave(clean);
+  };
+
+  return (
+    <span
+      ref={ref}
+      className={`row-rename ${className}`}
+      role="textbox"
+      aria-label={`${label}: ${value}`}
+      title="Click to rename"
+      contentEditable="plaintext-only"
+      suppressContentEditableWarning
+      spellCheck
+      enterKeyHint="done"
+      onBlur={finish}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.currentTarget.blur();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          cancelled.current = true;
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
 }
 
 /** A row of mutually exclusive choices. */

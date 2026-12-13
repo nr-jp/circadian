@@ -248,6 +248,26 @@ describe('inbox', () => {
     ]);
     expect(ws.entries).toMatchObject([{ id: 'e1', type: 'note', projectId: 'family' }]);
   });
+
+  it("files the person's own wording when they changed it before saying yes", () => {
+    const confirm = { type: 'inbox.confirm', projectId: null, week: W50, at } as const;
+    const docs = run(
+      { 'inbox.json': inbox },
+      {
+        ...confirm,
+        id: 'i1',
+        itemType: 'task',
+        day: '2026-12-10',
+        newId: 't1',
+        text: '  Chase  Merck on\nthe SOW ',
+      },
+      { ...confirm, id: 'i2', itemType: 'note', day: null, newId: 'e1', text: '   ' },
+    );
+    const ws = new Workspace(docs);
+    expect(weekView(ws, W50).days[3]!.tasks).toMatchObject([{ id: 't1', title: 'Chase Merck on the SOW' }]);
+    // Nothing but spaces is not a name, so Claude's wording stays.
+    expect(ws.entries[0]!.text).toBe(JSON.parse(inbox).find((i: { id: string }) => i.id === 'i2').text);
+  });
 });
 
 describe('comments', () => {

@@ -1038,6 +1038,19 @@ a.row-done:hover {
   gap: 10px;
   font-size: 16px;
 }
+.inbox-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Its field keeps clear of the tag before it and lines up with the buttons below. */
+.inbox-name.row-rename {
+  margin: -4px;
+  padding: 4px;
+}
+.inbox-say {
+  align-self: stretch;
+}
 .inbox-guess {
   display: flex;
   flex-wrap: wrap;

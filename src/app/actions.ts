@@ -114,17 +114,23 @@ export function handOff(
   });
 }
 
+/** Says yes to something waiting in Captures. Returns the week a task was filed in. */
 export function confirmInbox(
   dispatch: Dispatch,
   item: InboxItem,
   currentWeek: WeekId,
-  override: Partial<Pick<InboxItem, 'projectId' | 'day' | 'type'>> & { assignee?: string | null } = {},
-): void {
+  override: Partial<Pick<InboxItem, 'projectId' | 'day' | 'type' | 'text'>> & {
+    assignee?: string | null;
+  } = {},
+): WeekId {
+  const text = override.text?.replace(/\s+/g, ' ').trim();
   const type = override.type ?? item.type;
   const day = type === 'task' ? (override.day !== undefined ? override.day : item.day) : null;
+  const week = day ? weekIdOf(day) : currentWeek;
   dispatch({
     type: 'inbox.confirm',
     id: item.id,
+    ...(text && text !== item.text ? { text } : {}),
     itemType: type,
     projectId: override.projectId !== undefined ? override.projectId : item.projectId,
     day,
@@ -132,8 +138,9 @@ export function confirmInbox(
       type === 'task'
         ? ((override.assignee !== undefined ? override.assignee : item.assignee) ?? null)
         : null,
-    week: day ? weekIdOf(day) : currentWeek,
+    week,
     newId: newId(),
     at: now(),
   });
+  return week;
 }

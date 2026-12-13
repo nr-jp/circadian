@@ -72,6 +72,8 @@ export type Command =
   | {
       type: 'inbox.confirm';
       id: string;
+      /** The person's own wording, when they changed what Claude wrote before saying yes. */
+      text?: string;
       itemType: EntryType;
       projectId: string | null;
       day: ISODate | null;
@@ -495,12 +497,13 @@ export function apply(ws: Workspace, command: Command): void {
       const item = inbox.find((i) => i.id === command.id);
       if (!item) return;
       ws.saveInbox(inbox.filter((i) => i.id !== command.id));
+      const text = command.text?.replace(/\s+/g, ' ').trim() || item.text;
       if (command.itemType === 'task') {
         const doc = ws.week(command.week);
         if (doc.tasks.some((t) => t.id === command.newId)) return;
         const task = newTask({
           id: command.newId,
-          title: item.text,
+          title: text,
           day: command.day,
           projectId: command.projectId,
           createdAt: command.at,
@@ -515,7 +518,7 @@ export function apply(ws: Workspace, command: Command): void {
         entries.push({
           id: command.newId,
           type: command.itemType,
-          text: item.text,
+          text,
           projectId: command.projectId,
           createdAt: command.at,
           captureId: item.captureId,

@@ -15,16 +15,17 @@ import {
   weekdayOf,
   weekIdOf,
   type Weekday,
+  type WeekId,
 } from '../domain/dates';
 import { entryTypes, type Capture, type InboxItem } from '../domain/schema';
 import { captureOutcomes, projectName, type Outcome } from '../domain/selectors';
 import { paths, type Workspace } from '../domain/workspace';
 import { Arc } from './Arc';
-import { Chip, Empty, NO_AUTOFILL, PageError, PageHeader, PageLoading, useTodayIndex } from './kit';
+import { Chip, Empty, NO_AUTOFILL, PageError, PageHeader, PageLoading, Rename, useTodayIndex } from './kit';
 import { ExternalLink, OutcomeList, TYPE_LABEL } from './Outcomes';
 
 /** Changes made to a best guess before confirming. `assignee: null` means the person takes it themselves. */
-type Edit = Partial<Pick<InboxItem, 'projectId' | 'day' | 'type'>> & { assignee?: string | null };
+type Edit = Partial<Pick<InboxItem, 'projectId' | 'day' | 'type' | 'text'>> & { assignee?: string | null };
 const PAGE = 3;
 
 interface Group {
@@ -46,7 +47,11 @@ export function CapturesPage() {
   const todayIndex = useTodayIndex();
   const currentWeek = weekIdOf(today);
   const months = useCaptureMonths();
-  const weeks = useRecentWeeks();
+  const listed = useRecentWeeks();
+  // A yes can file a task in a week that had no file when this page opened. Those weeks are read too,
+  // so what was just confirmed shows under its note straight away.
+  const [filedIn, setFiledIn] = useState<WeekId[]>([]);
+  const weeks = listed && [...new Set([...listed, ...filedIn])];
   const [count, setCount] = useState(PAGE);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [editing, setEditing] = useState<string | null>(null);
@@ -95,6 +100,10 @@ export function CapturesPage() {
   const waiting = groups.filter((group) => group.pending.length > 0);
   const sorted = groups.filter((group) => group.pending.length === 0);
   const edit = (id: string, patch: Edit) => setEdits({ ...edits, [id]: { ...edits[id], ...patch } });
+  const confirm = (items: InboxItem[]) => {
+    const into = items.map((item) => confirmInbox(dispatch, item, currentWeek, edits[item.id]));
+    setFiledIn((before) => [...new Set([...before, ...into])]);
+  };
 
   return (
     <>
@@ -107,11 +116,7 @@ export function CapturesPage() {
         }
       >
         {inbox.length > 1 && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => inbox.forEach((item) => confirmInbox(dispatch, item, currentWeek, edits[item.id]))}
-          >
+          <button type="button" className="btn btn-primary" onClick={() => confirm(inbox)}>
             Confirm all {inbox.length}
           </button>
         )}
@@ -163,7 +168,7 @@ export function CapturesPage() {
                       open={editing === original.id}
                       onToggle={() => setEditing(editing === original.id ? null : original.id)}
                       onEdit={(patch) => edit(original.id, patch)}
-                      onConfirm={() => confirmInbox(dispatch, original, currentWeek, edits[original.id])}
+                      onConfirm={() => confirm([original])}
                       onDismiss={() => dispatch({ type: 'inbox.dismiss', id: original.id })}
                     />
                   ))}
@@ -260,10 +265,12 @@ function PendingItem({
   onConfirm,
   onDismiss,
 }: PendingProps) {
-  const { assignee: chosen, ...rest } = edit ?? {};
+  const { assignee: chosen, text: reworded, ...rest } = edit ?? {};
   const item: InboxItem = {
     ...original,
     ...rest,
+    // Cleared words fall back to what Claude wrote, so an item never ends up with no name.
+    text: reworded?.trim() ? reworded : original.text,
     assignee: chosen === null ? undefined : (chosen ?? original.assignee),
   };
   const project = projectName(view, item.projectId);
@@ -275,7 +282,12 @@ function PendingItem({
     <article className="inbox-item">
       <div className="inbox-head">
         <Chip>{TYPE_LABEL[item.type]}</Chip>
-        <span>{item.text}</span>
+        <Rename
+          value={item.text}
+          label="What it says"
+          className="inbox-name"
+          onSave={(text) => onEdit({ text })}
+        />
       </div>
       <div className="inbox-guess">
         <p className="muted small">
@@ -302,6 +314,17 @@ function PendingItem({
       </div>
       {open && (
         <div className="inbox-edit">
+          <label className="muted small" htmlFor={`say-${original.id}`}>
+            What should it say?
+          </label>
+          <input
+            id={`say-${original.id}`}
+            className="inbox-say"
+            value={reworded ?? original.text}
+            onChange={(event) => onEdit({ text: event.target.value })}
+            enterKeyHint="done"
+            {...NO_AUTOFILL}
+          />
           <p className="muted small">Which Claude Project?</p>
           <div className="options">
             {projects.map((p) => (
