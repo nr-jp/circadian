@@ -146,16 +146,81 @@ describe('dividers', () => {
     expect(shown(docs, THU)).toBe('c');
   });
 
-  it('is left behind by a wrap-up, and does not travel to the next week', () => {
-    const docs = run({}, ...five, line('x', 'c'), tick('a'), tick('d'), {
+  describe('in a week wrap-up', () => {
+    const WED2 = '2026-12-16';
+    const wrap = (ids: string[], mode: 'sameDays' | 'unsorted' = 'sameDays'): Command => ({
       type: 'week.wrapUp',
       from: W50,
       to: W51,
-      ids: ['b', 'c', 'e'],
-      mode: 'sameDays',
+      ids,
+      mode,
     });
-    expect(shown(docs)).toBe('a | d');
-    expect(new Workspace(docs).week(W51).dividers).toEqual([]);
+
+    it('goes along with the tasks on each side of it, name and all', () => {
+      const docs = run(
+        {},
+        ...five,
+        line('x', 'c', 'After lunch'),
+        tick('a'),
+        tick('d'),
+        wrap(['b', 'c', 'e']),
+      );
+      expect(shown(docs, WED2, W51)).toBe('b |After lunch c e');
+      // What stays behind keeps its line between what is left.
+      expect(shown(docs)).toBe('a |After lunch d');
+    });
+
+    it('keeps the name of a chunk whose earlier tasks did not move, when there is something above it', () => {
+      const start = run({}, ...five, line('x', 'c', 'After lunch'), tick('a'), tick('b'));
+      // Nothing above in the new week: a line at the top of a day would divide nothing.
+      expect(shown(run(start, wrap(['c', 'd', 'e'])), WED2, W51)).toBe('c d e');
+      const busy = run(
+        start,
+        { type: 'task.add', week: W51, id: 'z', title: 'Task z', day: WED2, projectId: null, at },
+        wrap(['c', 'd', 'e']),
+      );
+      expect(shown(busy, WED2, W51)).toBe('z |After lunch c d e');
+    });
+
+    it('leaves a line behind with tasks that were not picked', () => {
+      const docs = run({}, ...five, line('x', 'c'), wrap(['a', 'b']));
+      expect(shown(docs, WED2, W51)).toBe('a b');
+      expect(shown(docs)).toBe('c d e');
+      const split = run({}, ...five, line('x', 'c'), wrap(['a', 'e']));
+      expect(shown(split, WED2, W51)).toBe('a | e');
+      expect(shown(split)).toBe('b | c d');
+    });
+
+    it('lands in Unsorted day by day, and keeps the next day out from under one of your lines', () => {
+      const docs = run(
+        {},
+        add('a'),
+        add('b'),
+        add('t', THU),
+        add('u', THU),
+        add('n', null),
+        line('x', 'b', 'Late'),
+      );
+      const moved = run(docs, wrap(['a', 'b', 't', 'u', 'n'], 'unsorted'));
+      expect(shown(moved, null, W51)).toBe('a |Late b | t u n');
+      // With no lines anywhere, nothing is added.
+      const plain = run(
+        {},
+        add('a'),
+        add('b'),
+        add('t', THU),
+        add('n', null),
+        wrap(['a', 'b', 't', 'n'], 'unsorted'),
+      );
+      expect(shown(plain, null, W51)).toBe('a b t n');
+      expect(new Workspace(plain).week(W51).dividers).toEqual([]);
+    });
+
+    it('gives the same result when the same wrap-up is applied again', () => {
+      const once = run({}, ...five, line('x', 'c'), wrap(['b', 'c', 'e']));
+      const twice = run(once, wrap(['b', 'c', 'e']));
+      expect(twice).toEqual(once);
+    });
   });
 
   it('takes a task dropped directly under it, or directly above it', () => {

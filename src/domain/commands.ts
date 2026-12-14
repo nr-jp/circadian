@@ -13,6 +13,7 @@ import type {
   CalendarConfig,
   ClaudeLink,
   Comment,
+  Divider,
   EntryType,
   Recurring,
   RepeatRule,
@@ -543,16 +544,44 @@ export function apply(ws: Workspace, command: Command): void {
       const to = ws.week(command.to);
       const shift = diffDays(weekDays(command.to)[0]!, weekDays(command.from)[0]!);
       const chosen = new Set(command.ids);
-      for (const task of [...from.tasks].sort(byOrder)) {
-        if (task.status !== 'open') continue;
-        if (task.recurringId) {
-          // Recurring tasks do not pile up. The missed one closes and the next one arrives on its own day.
-          task.status = 'dropped';
-          task.missed = true;
-        } else if (chosen.has(task.id)) {
+      const sameDays = command.mode === 'sameDays';
+      const lines = new Map(from.dividers.map((line) => [line.before, line]));
+      // Day by day, then Unsorted, top to bottom: the order the wrap-up lists them in.
+      const days = [...new Set(from.tasks.map((t) => t.day))].sort((a, b) =>
+        (a ?? '9999').localeCompare(b ?? '9999'),
+      );
+      // Whether the last chunk sent to Unsorted, where every day ends up in one list, began with one of
+      // the person's own lines. The next day's tasks then start a chunk of their own, so they do not
+      // end up under that line.
+      let underLine = false;
+      for (const day of days) {
+        // The last line passed since a task was moved. It goes along, above the next task that moves.
+        let crossed: Divider | undefined;
+        let first = true;
+        for (const task of bucket(from, day)) {
+          crossed = lines.get(task.id) ?? crossed;
+          if (task.status !== 'open') continue;
+          if (task.recurringId) {
+            // Recurring tasks do not pile up. The missed one closes and the next one arrives on its own day.
+            task.status = 'dropped';
+            task.missed = true;
+            continue;
+          }
+          if (!chosen.has(task.id)) continue;
           from.tasks = from.tasks.filter((t) => t.id !== task.id);
           task.moves += 1;
-          place(to, task, command.mode === 'sameDays' && task.day ? addDays(task.day, shift) : null);
+          place(to, task, sameDays && day ? addDays(day, shift) : null);
+          const split = crossed !== undefined || (!sameDays && first && underLine);
+          if (split && !to.dividers.some((line) => line.before === task.id)) {
+            const label = crossed?.label;
+            // Named after the task, so doing the same wrap-up twice gives the same result.
+            let id = `wrap-${task.id}`;
+            while (to.dividers.some((line) => line.id === id)) id += '-';
+            to.dividers.push({ id, before: task.id, ...(label ? { label } : {}) });
+          }
+          if (split) underLine = crossed !== undefined;
+          crossed = undefined;
+          first = false;
         }
       }
       ws.saveWeek(from);
