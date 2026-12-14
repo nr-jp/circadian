@@ -159,6 +159,8 @@ with that `projectId` are your context: its open tasks, its entries, and the voi
   and add 1 to `moves`.
 - When you comment, set `author` to your own name in lower case (`claude`, `dot`, `muse`). If the comment came from a voice note, add that note's id as
   `captureId`, so the app can show where the note ended up.
+- A comment is plain text. Lines that start with `- ` show as a dotted list in the app, and two more spaces
+  before the dash put an item inside the one above. Use that when a comment lists several things.
 - `dividers` are lines the person puts between tasks to split a day into chunks. They are not tasks: do not
   count them, work on them or report on them. `before` is the `id` of the task the line sits above, and
   `label` is an optional name for the tasks under it. To put a task in a named chunk ("after lunch"), give

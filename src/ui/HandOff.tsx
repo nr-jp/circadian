@@ -7,8 +7,10 @@ import { handOff } from '../app/actions';
 import { useDispatch } from '../app/context';
 import { href } from '../app/router';
 import { weekdayOf, type ISODate, type WeekId } from '../domain/dates';
+import { tidy } from '../domain/lists';
 import type { Agent, Task } from '../domain/schema';
 import { Dialog } from './kit';
+import { ListArea } from './ListArea';
 
 /** The agent picked last time, offered first the next time. Only for this visit. */
 let lastAgent: string | null = null;
@@ -65,7 +67,7 @@ function HandOffDialog({
 
   const send = () => {
     if (!agent) return;
-    handOff(dispatch, week, task.id, agent, task.day, text);
+    handOff(dispatch, week, task.id, agent, task.day, tidy(text));
     lastAgent = agent;
     onClose();
   };
@@ -105,12 +107,12 @@ function HandOffDialog({
         </fieldset>
         <label className="handoff-note">
           <span>Instructions, optional</span>
-          <textarea
+          <ListArea
             ref={note}
-            rows={4}
+            rows={Math.min(12, Math.max(4, text.split('\n').length))}
             value={text}
             placeholder="Anything they should know"
-            onChange={(event) => setText(event.target.value)}
+            onChange={setText}
           />
         </label>
         <p className="form-hint">

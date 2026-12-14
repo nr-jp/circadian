@@ -16,6 +16,7 @@ import {
 } from '../domain/dates';
 import { bucket } from '../domain/commands';
 import { newId } from '../domain/ids';
+import { blocks, tidy, withDots, type Item } from '../domain/lists';
 import { DEFAULT_RULE, describeRule, movedRule, nextOccurrence } from '../domain/recurrence';
 import type { RepeatRule, Task } from '../domain/schema';
 import { dayRows, findTask, recurringFor } from '../domain/selectors';
@@ -23,6 +24,7 @@ import { paths } from '../domain/workspace';
 import { Arc } from './Arc';
 import { HandOffButton } from './HandOff';
 import { AgentSelect, Chip, NO_AUTOFILL, ProjectSelect, Segmented } from './kit';
+import { ListArea } from './ListArea';
 
 export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
   const { today } = useApp();
@@ -264,13 +266,16 @@ function Comments({ task, week }: { task: Task; week: WeekId }) {
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (editing && draft.trim()) {
+    const text = tidy(draft);
+    const was = task.comments.find((c) => c.id === editing)?.text;
+    // Opening a comment only to look at it, with its dashes shown as dots, is not an edit.
+    if (editing && text && was !== undefined && text !== tidy(withDots(was))) {
       dispatch({
         type: 'task.commentEdit',
         week,
         id: task.id,
         commentId: editing,
-        text: draft,
+        text,
         at: new Date().toISOString(),
       });
     }
@@ -295,16 +300,16 @@ function Comments({ task, week }: { task: Task; week: WeekId }) {
           </p>
           {editing === c.id ? (
             <form className="comment-form" onSubmit={save}>
-              <textarea
+              <ListArea
                 aria-label="Edit comment"
-                rows={3}
+                rows={Math.min(12, Math.max(3, draft.split('\n').length))}
                 value={draft}
-                onChange={(event) => setDraft(event.target.value)}
+                onChange={setDraft}
                 autoFocus
                 {...NO_AUTOFILL}
               />
               <div className="actions">
-                <button type="submit" className="btn btn-sm btn-primary" disabled={!draft.trim()}>
+                <button type="submit" className="btn btn-sm btn-primary" disabled={!tidy(draft)}>
                   Save
                 </button>
                 <button type="button" className="btn btn-sm" onClick={() => setEditing(null)}>
@@ -314,7 +319,7 @@ function Comments({ task, week }: { task: Task; week: WeekId }) {
             </form>
           ) : (
             <>
-              <p className="comment-text">{c.text}</p>
+              <CommentBody text={c.text} />
               {deleting === c.id ? (
                 <p className="comment-actions small">
                   Delete this comment?
@@ -337,7 +342,7 @@ function Comments({ task, week }: { task: Task; week: WeekId }) {
                     type="button"
                     className="link"
                     onClick={() => {
-                      setDraft(c.text);
+                      setDraft(withDots(c.text));
                       setEditing(c.id);
                       setDeleting(null);
                     }}
@@ -357,11 +362,41 @@ function Comments({ task, week }: { task: Task; week: WeekId }) {
   );
 }
 
+/** A comment as shown: its text, with any lists in it drawn as dotted lists. */
+function CommentBody({ text }: { text: string }) {
+  return (
+    <div className="comment-body">
+      {blocks(text).map((block, index) =>
+        block.kind === 'text' ? (
+          <p key={index} className="comment-text">
+            {block.text}
+          </p>
+        ) : (
+          <Dots key={index} items={block.items} />
+        ),
+      )}
+    </div>
+  );
+}
+
+function Dots({ items }: { items: Item[] }) {
+  return (
+    <ul className="dotted">
+      {items.map((item, index) => (
+        <li key={index}>
+          {item.text}
+          {item.items.length > 0 && <Dots items={item.items} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function CommentForm({ onAdd }: { onAdd: (text: string) => void }) {
   const [text, setText] = useState('');
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onAdd(text);
+    if (tidy(text)) onAdd(tidy(text));
     setText('');
   };
   return (
@@ -369,15 +404,15 @@ function CommentForm({ onAdd }: { onAdd: (text: string) => void }) {
       <label htmlFor="new-comment" className="sr-only">
         Add a comment
       </label>
-      <textarea
+      <ListArea
         id="new-comment"
-        rows={2}
+        rows={Math.min(12, Math.max(2, text.split('\n').length))}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={setText}
         placeholder="Add a comment. Type, or dictate with the keyboard mic."
         {...NO_AUTOFILL}
       />
-      {text.trim() && (
+      {tidy(text) && (
         <button type="submit" className="btn btn-sm btn-primary">
           Add comment
         </button>

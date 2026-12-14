@@ -1135,6 +1135,39 @@ a.row-done:hover {
   font-size: 14px;
   margin-top: 4px;
 }
+/* A comment's lists are dotted, each level a step further in. */
+.comment-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 14px;
+}
+.comment-body .comment-text {
+  margin-top: 0;
+}
+.dotted {
+  padding-left: 20px;
+  list-style: disc;
+}
+.dotted li {
+  display: list-item;
+  padding-left: 2px;
+  overflow-wrap: anywhere;
+}
+.dotted li::marker {
+  color: var(--muted);
+}
+.dotted .dotted {
+  list-style: circle;
+}
+.dotted .dotted .dotted {
+  list-style: square;
+}
+.dotted li + li,
+.dotted .dotted {
+  margin-top: 3px;
+}
 .comment-form {
   display: flex;
   flex-direction: column;
