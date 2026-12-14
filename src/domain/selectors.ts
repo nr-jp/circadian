@@ -148,26 +148,27 @@ export type DayRow = { kind: 'task'; task: Task } | { kind: 'divider'; divider: 
 export const rowKey = (row: DayRow) => (row.kind === 'task' ? row.task.id : lineKey(row.divider.id));
 
 /**
- * A day's tasks with the lines between them, top to bottom as shown. `tasks` is the day as stored. Each
- * line starts a new chunk, and a finished task sinks to the bottom of its own chunk, not of the whole day.
+ * A day's tasks with the lines between them, top to bottom as shown. `tasks` is the day as stored.
+ *
+ * Each line starts a new chunk of unfinished tasks. A finished task leaves its chunk and sinks to the
+ * bottom of the whole day, under everything still to do. A line is shown only while there are unfinished
+ * tasks on both sides of it, so a chunk that is all done takes its line out of sight with it. The line is
+ * still stored, and comes back if one of its tasks is unticked.
  */
 export function dayRows(tasks: Task[], dividers: Divider[], hold: ReadonlySet<string> = new Set()): DayRow[] {
   const lines = new Map(dividers.map((divider) => [divider.before, divider]));
+  const sunk = (task: Task) => task.status === 'done' && !hold.has(task.id);
   const rows: DayRow[] = [];
-  let chunk: Task[] = [];
-  const close = () => {
-    for (const task of doneLast(chunk, hold)) rows.push({ kind: 'task', task });
-    chunk = [];
-  };
+  // The last line passed since a task was shown. It is the one that heads the next task's chunk.
+  let line: Divider | undefined;
   tasks.forEach((task, index) => {
-    const line = index > 0 ? lines.get(task.id) : undefined;
-    if (line) {
-      close();
-      rows.push({ kind: 'divider', divider: line });
-    }
-    chunk.push(task);
+    if (index > 0) line = lines.get(task.id) ?? line;
+    if (sunk(task)) return;
+    if (line && rows.length) rows.push({ kind: 'divider', divider: line });
+    line = undefined;
+    rows.push({ kind: 'task', task });
   });
-  close();
+  for (const task of doneLast(tasks.filter(sunk))) rows.push({ kind: 'task', task });
   return rows;
 }
 

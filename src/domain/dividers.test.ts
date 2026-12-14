@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apply, bucket, pathsFor, type Command } from './commands';
-import { lineKey } from './dividers';
-import { dayRows, rowKey, weekView, wrapUpPlan } from './selectors';
+import { dayRows, weekView, wrapUpPlan } from './selectors';
 import { Workspace, type Docs } from './workspace';
 
 const W50 = '2026-W50';
@@ -55,17 +54,20 @@ const tick = (id: string, status: 'open' | 'done' | 'dropped' = 'done', when = a
   at: when,
 });
 
-/** A day as it is shown: task ids, with `|` or `|name` where a line sits. */
+/** A day as it is shown: task ids, with `|` or `|name` where a line shows. */
 function shown(docs: Docs, day: string | null = WED, week = W50): string {
   const doc = new Workspace(docs).week(week);
   return dayRows(bucket(doc, day), doc.dividers)
     .map((row) => (row.kind === 'task' ? row.task.id : `|${row.divider.label ?? ''}`))
     .join(' ');
 }
-/** The same day as row keys, for commands that carry what is on screen. */
-function keys(docs: Docs, day: string | null = WED): string[] {
-  const doc = new Workspace(docs).week(W50);
-  return dayRows(bucket(doc, day), doc.dividers).map(rowKey);
+/** A day as it is stored, finished tasks in their place, with every line that is kept. */
+function stored(docs: Docs, day: string | null = WED, week = W50): string {
+  const doc = new Workspace(docs).week(week);
+  const lines = new Map(doc.dividers.map((divider) => [divider.before, divider]));
+  return bucket(doc, day)
+    .map((task) => (lines.has(task.id) ? `|${lines.get(task.id)!.label ?? ''} ` : '') + task.id)
+    .join(' ');
 }
 const five = [add('a'), add('b'), add('c'), add('d'), add('e')];
 
@@ -103,9 +105,26 @@ describe('dividers', () => {
     expect(shown(run(cleared, { type: 'divider.remove', week: W50, id: 'x' }))).toBe('a b c d e');
   });
 
-  it('sinks a finished task to the bottom of its own chunk only', () => {
-    const docs = run({}, ...five, line('x', 'c'), tick('a'), tick('c'));
-    expect(shown(docs)).toBe('b a | d e c');
+  it('lets a finished task sink to the bottom of the whole day', () => {
+    const docs = run({}, ...five, line('x', 'c'), tick('a'), tick('c', 'done', '2026-12-09T11:00:00.000Z'));
+    expect(shown(docs)).toBe('b | d e a c');
+    // Nothing moved in the file. The line is where it was.
+    expect(stored(docs)).toBe('a b | c d e');
+  });
+
+  it('shows only while something is still to do on both sides of it', () => {
+    const docs = run({}, ...five, line('x', 'c', 'After lunch'), line('y', 'e'));
+    expect(shown(docs)).toBe('a b |After lunch c d | e');
+    // The middle chunk is finished: one line is enough between what is left, the one above e.
+    const middle = run(docs, tick('c'), tick('d'));
+    expect(shown(middle)).toBe('a b | e c d');
+    // The first chunk is finished: nothing is left above the next line.
+    expect(shown(run(docs, tick('a'), tick('b')))).toBe('c d | e a b');
+    // Everything is finished: a plain list.
+    expect(shown(run(middle, tick('a'), tick('b'), tick('e')))).toBe('a b c d e');
+    // Unticking brings the task back to its chunk, and its line with it.
+    expect(shown(run(middle, tick('d', 'open')))).toBe('a b |After lunch d | e c');
+    expect(stored(middle)).toBe('a b |After lunch c d | e');
   });
 
   it('stays in place when the task under it is moved within the day', () => {
@@ -166,8 +185,9 @@ describe('dividers', () => {
         wrap(['b', 'c', 'e']),
       );
       expect(shown(docs, WED2, W51)).toBe('b |After lunch c e');
-      // What stays behind keeps its line between what is left.
-      expect(shown(docs)).toBe('a |After lunch d');
+      // What stays behind keeps its line between what is left. Both are finished, so it does not show.
+      expect(stored(docs)).toBe('a |After lunch d');
+      expect(shown(docs)).toBe('a d');
     });
 
     it('keeps the name of a chunk whose earlier tasks did not move, when there is something above it', () => {
@@ -232,39 +252,23 @@ describe('dividers', () => {
     expect(shown(run(docs, move('e', WED, 'c', 'x')))).toBe('a b | e c d');
   });
 
-  it('can be dragged to another gap in its day, keeping what is on screen on each side', () => {
+  it('can be dragged to another gap in its day', () => {
     const docs = run({}, ...five, line('x', 'c'), tick('a'));
-    expect(shown(docs)).toBe('b a | c d e');
-    // Dragged down to sit between d and e.
-    const rows = ['b', 'a', 'c', 'd', lineKey('x'), 'e'];
-    const moved = run(docs, { type: 'divider.move', week: W50, id: 'x', before: 'e', rows });
-    expect(shown(moved)).toBe('b c d a | e');
+    expect(shown(docs)).toBe('b | c d e a');
+    const moved = run(docs, { type: 'divider.move', week: W50, id: 'x', before: 'e' });
+    expect(shown(moved)).toBe('b c d | e a');
+    expect(stored(moved)).toBe('a b c d | e');
     // Not onto another day, and not onto a task that already has a line.
-    const other = run(moved, add('t', THU), add('u', THU), {
+    const other = run(moved, add('t', THU), add('u', THU), line('y', 'c'), {
       type: 'divider.move',
       week: W50,
       id: 'x',
       before: 'u',
     });
-    expect(shown(other)).toBe('b c d a | e');
-  });
-
-  it('is added where it is seen, even when finished tasks have sunk', () => {
-    const docs = run({}, ...five, tick('a'));
-    expect(shown(docs)).toBe('b c d e a');
-    // A line between e and the finished a, which is stored first.
-    const rows = [...keys(docs).slice(0, 4), lineKey('x'), 'a'];
-    const added = run(docs, { type: 'divider.add', week: W50, id: 'x', before: 'a', rows });
-    expect(shown(added)).toBe('b c d e | a');
-    // Other lines in the day keep their place when one is added.
-    const second = run(added, {
-      type: 'divider.add',
-      week: W50,
-      id: 'y',
-      before: 'd',
-      rows: ['b', 'c', lineKey('y'), 'd', 'e', lineKey('x'), 'a'],
-    });
-    expect(shown(second)).toBe('b c | d e | a');
+    expect(stored(run(other, { type: 'divider.move', week: W50, id: 'x', before: 'c' }))).toBe(
+      'a b | c d | e',
+    );
+    expect(stored(other, THU)).toBe('t u');
   });
 
   it('survives a file written by something that does not know about lines', () => {

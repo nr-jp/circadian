@@ -10,7 +10,6 @@ import type { Task, WeekDoc } from './schema';
 
 /** How a line is named among a day's rows, so it can sit in the same list as task ids. */
 export const lineKey = (id: string) => `line/${id}`;
-const lineOf = (key: string) => (key.startsWith('line/') ? key.slice(5) : null);
 
 /** The tasks a day shows, top to bottom as stored. Dropped tasks are not shown. */
 function shown(doc: WeekDoc, day: ISODate | null): Task[] {
@@ -30,27 +29,6 @@ export function release(doc: WeekDoc, task: Task): void {
   const next = list[list.findIndex((t) => t.id === task.id) + 1];
   if (next && !doc.dividers.some((d) => d.before === next.id)) line.before = next.id;
   else doc.dividers = doc.dividers.filter((d) => d !== line);
-}
-
-/**
- * Sets a day's rows to the order given: task ids and line keys, top to bottom. Tasks take that order and
- * each line lands above the task that follows it. Used when a line is added or dragged, because what is
- * on screen (finished tasks at the bottom of their chunk) is not always the order tasks are stored in.
- */
-export function arrange(doc: WeekDoc, day: ISODate | null, rows: string[]): void {
-  const rank = new Map(rows.map((key, index) => [key, index]));
-  const last = rows.length;
-  const list = doc.tasks
-    .filter((t) => t.day === day)
-    .sort((a, b) => (rank.get(a.id) ?? last) - (rank.get(b.id) ?? last) || a.order - b.order);
-  list.forEach((task, index) => (task.order = index));
-  rows.forEach((key, index) => {
-    const line = doc.dividers.find((d) => d.id === lineOf(key));
-    if (!line) return;
-    const next = rows[index + 1];
-    // A line followed by another line, or by nothing, has no task to sit above. Tidying removes it.
-    line.before = next && !lineOf(next) && list.some((t) => t.id === next) ? next : '';
-  });
 }
 
 /**

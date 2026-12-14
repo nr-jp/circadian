@@ -21,7 +21,7 @@ import type {
   TaskStatus,
   WeekDoc,
 } from './schema';
-import { arrange, release } from './dividers';
+import { release } from './dividers';
 import { paths, Workspace } from './workspace';
 
 export type Command =
@@ -48,13 +48,9 @@ export type Command =
       /** The divider the task was dropped directly under. That line then sits above this task. */
       under?: string;
     }
-  /**
-   * Dividers split a day into chunks. `before` is the task the line sits above. `rows` is that day as it
-   * is on screen after the change, task ids and line keys from top to bottom, so finished tasks that have
-   * sunk to the bottom of a chunk stay on the side of the line they are shown on.
-   */
-  | { type: 'divider.add'; week: WeekId; id: string; before: string; label?: string; rows?: string[] }
-  | { type: 'divider.move'; week: WeekId; id: string; before: string; rows?: string[] }
+  /** Dividers split a day into chunks. `before` is the task the line sits above. */
+  | { type: 'divider.add'; week: WeekId; id: string; before: string; label?: string }
+  | { type: 'divider.move'; week: WeekId; id: string; before: string }
   | { type: 'divider.label'; week: WeekId; id: string; label: string }
   | { type: 'divider.remove'; week: WeekId; id: string }
   | { type: 'task.assign'; week: WeekId; id: string; assignee: string | null; at?: string }
@@ -384,11 +380,9 @@ export function apply(ws: Workspace, command: Command): void {
     case 'divider.add': {
       const doc = ws.week(command.week);
       const task = doc.tasks.find((t) => t.id === command.before && t.status !== 'dropped');
-      if (!task || doc.dividers.some((d) => d.id === command.id)) return;
-      if (!command.rows && doc.dividers.some((d) => d.before === task.id)) return;
+      if (!task || doc.dividers.some((d) => d.id === command.id || d.before === task.id)) return;
       const label = command.label?.replace(/\s+/g, ' ').trim();
       doc.dividers.push({ id: command.id, before: task.id, ...(label ? { label } : {}) });
-      if (command.rows) arrange(doc, task.day, command.rows);
       ws.saveWeek(doc);
       return;
     }
@@ -401,7 +395,6 @@ export function apply(ws: Workspace, command: Command): void {
       if (!line || !task || !from || from.day !== task.day) return;
       if (doc.dividers.some((d) => d !== line && d.before === task.id)) return;
       line.before = task.id;
-      if (command.rows) arrange(doc, task.day, command.rows);
       ws.saveWeek(doc);
       return;
     }

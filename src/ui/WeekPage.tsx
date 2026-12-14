@@ -191,6 +191,8 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
     })),
   ];
   const rowsFor = (day: ISODate | null) => lists.find((list) => list.day === day)?.rows ?? [];
+  /** Whether a task is in the finished pile at the bottom of its day. */
+  const sunk = (task: Task) => task.status === 'done' && !holding.has(task.id);
   const view = {
     ...planned,
     unsorted: tasksIn(rowsFor(null)),
@@ -236,26 +238,35 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
     const above = rest[index - 1];
     const below = rest[index];
 
+    // Finished tasks sit in a pile at the bottom of the day, out of the chunks. Only what is still to do
+    // has a place among the lines.
+    const toDo = (row: DayRow | undefined): row is DayRow & { kind: 'task' } =>
+      row?.kind === 'task' && !sunk(row.task);
+
     if (moved.kind === 'divider') {
-      // A line stays in its day, and needs a task on each side of it.
-      if (dest !== home || above?.kind !== 'task' || below?.kind !== 'task') return;
-      const rows = [...rest.slice(0, index), moved, ...rest.slice(index)].map(rowKey);
-      dispatch({ type: 'divider.move', week, id: moved.divider.id, before: below.task.id, rows });
+      // A line stays in its day, and needs something still to do on each side of it.
+      if (dest !== home || !toDo(above) || !toDo(below)) return;
+      dispatch({ type: 'divider.move', week, id: moved.divider.id, before: below.task.id });
       return;
     }
 
-    let before: string | null = below?.kind === 'task' ? below.task.id : null;
+    // Where the task goes in the day as stored, which also holds the finished tasks the list has sunk.
+    let before: string | null = null;
     let under: string | undefined;
     if (above?.kind === 'divider') {
       // Dropped right under a line: the task becomes the first of that chunk.
       if (above.divider.before === id) return;
       before = above.divider.before;
       under = above.divider.id;
-    } else if (below?.kind === 'divider') {
-      // Dropped right above a line: the task ends the chunk before it. If it was the task that line sat
-      // on, the line moves to the task after it, so that is the one to land in front of.
-      const after = dest.stored[dest.stored.findIndex((task) => task.id === id) + 1];
-      before = below.divider.before === id ? (after?.id ?? null) : below.divider.before;
+    } else if (toDo(above)) {
+      // Dropped under a task: it follows that task, in the same chunk, whatever comes after.
+      const others = dest.stored.filter((task) => task.id !== id);
+      before = others[others.findIndex((task) => task.id === above.task.id) + 1]?.id ?? null;
+    } else if (!above && toDo(below)) {
+      // Dropped at the top. If a line is waiting out of sight above the first task, the new task takes
+      // that task's place under it, so the line does not show up between them.
+      before = below.task.id;
+      under = planned.dividers.find((line) => line.before === below.task.id)?.id;
     }
     moveTask(dispatch, week, id, dest.day ? { day: dest.day } : { unsortedIn: week }, before, under);
   };
@@ -544,10 +555,16 @@ function Section({
                 key={row.task.id}
                 task={row.task}
                 context={context}
-                // A line can go in above any task that has another task right above it.
+                // A line can go in between two tasks that are both still to do.
                 onDivide={
-                  rows[index - 1]?.kind === 'task'
-                    ? () => addDivider(context.dispatch, context.week, rows, index)
+                  stillToDo(row) && stillToDo(rows[index - 1])
+                    ? () =>
+                        context.dispatch({
+                          type: 'divider.add',
+                          week: context.week,
+                          id: newId(),
+                          before: row.task.id,
+                        })
                     : undefined
                 }
               />
@@ -560,15 +577,8 @@ function Section({
   );
 }
 
-/** Puts a new line above the row at `index`, keeping every other row where it is shown. */
-function addDivider(dispatch: Dispatch, week: WeekId, rows: DayRow[], index: number): void {
-  const below = rows[index];
-  if (below?.kind !== 'task') return;
-  const id = newId();
-  const keys = rows.map(rowKey);
-  keys.splice(index, 0, lineKey(id));
-  dispatch({ type: 'divider.add', week, id, before: below.task.id, rows: keys });
-}
+/** Whether a row is a task that has not been finished. Lines only go between these. */
+const stillToDo = (row: DayRow | undefined) => row?.kind === 'task' && row.task.status !== 'done';
 
 /**
  * A line between two tasks, splitting the day into chunks. It can be named, dragged to another gap in its

@@ -15,11 +15,10 @@ import {
   type WeekId,
 } from '../domain/dates';
 import { bucket } from '../domain/commands';
-import { lineKey } from '../domain/dividers';
 import { newId } from '../domain/ids';
 import { DEFAULT_RULE, describeRule, movedRule, nextOccurrence } from '../domain/recurrence';
 import type { RepeatRule, Task } from '../domain/schema';
-import { dayRows, findTask, recurringFor, rowKey } from '../domain/selectors';
+import { dayRows, findTask, recurringFor } from '../domain/selectors';
 import { paths } from '../domain/workspace';
 import { Arc } from './Arc';
 import { HandOffButton } from './HandOff';
@@ -73,17 +72,14 @@ export function TaskPanel({ week, taskId }: { week: WeekId; taskId: string }) {
     const to = moveTask(dispatch, week, task.id, target);
     navigate({ name: 'week', week: to, taskId: task.id }, { replace: true });
   };
-  // The task's day as it is shown, to offer a line above it. The first task of a day cannot have one.
+  // The task's day as it is shown, to offer a line above it. A line goes between two tasks that are both
+  // still to do, so the first task of a day and a finished task cannot have one.
   const stored = view.week(week);
   const rows = dayRows(bucket(stored, task.day), stored.dividers);
   const place = rows.findIndex((row) => row.kind === 'task' && row.task.id === task.id);
-  const above = rows[place - 1];
-  const divide = () => {
-    const id = newId();
-    const keys = rows.map(rowKey);
-    keys.splice(place, 0, lineKey(id));
-    dispatch({ type: 'divider.add', week, id, before: task.id, rows: keys });
-  };
+  const over = task.status === 'done' ? undefined : rows[place - 1];
+  const above = over?.kind === 'task' && over.task.status === 'done' ? undefined : over;
+  const divide = () => dispatch({ type: 'divider.add', week, id: newId(), before: task.id });
   /** Changes the repeat, and follows the task if its new rule carries it into another week. */
   const repeat = (next: RepeatRule | null, restart = false) => {
     const to = setRepeat(dispatch, view, week, task, next, today, restart);
