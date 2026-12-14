@@ -14,6 +14,7 @@ import type { ISODate } from '../domain/dates';
 import type { Workspace } from '../domain/workspace';
 import { messageOf, type DocumentStore } from '../data/store';
 import { Engine, type EngineSnapshot } from './engine';
+import { holdUpdatesWhile } from './update';
 import { queueKeyFor, storeFor, type Session } from './session';
 import type { ThemeChoice } from './theme';
 
@@ -63,6 +64,11 @@ export function AppProvider({
     };
     const online = () => engine.retry();
     engine.start();
+    // A new version of the app waits for the last change to be saved before it reloads the page.
+    const release = holdUpdatesWhile(() => {
+      const { sync, pending } = engine.getSnapshot();
+      return sync === 'saving' || (pending > 0 && sync !== 'waiting' && sync !== 'error');
+    });
     const timer = setInterval(refresh, REFRESH_MS);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('online', online);
@@ -70,6 +76,7 @@ export function AppProvider({
       clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', online);
+      release();
       engine.dispose();
     };
   }, [engine]);

@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { useApp, useEngine } from '../app/context';
 import { href } from '../app/router';
 import { connectionCode, DEMO_KEY, repositoryName } from '../app/session';
 import type { ThemeChoice } from '../app/theme';
+import { askForUpdate, VERSION } from '../app/update';
 import {
   AgentsGuide,
   CalendarsEditor,
@@ -138,6 +140,43 @@ export function SettingsPage() {
         <h2>Put Circadian on your Home Screen</h2>
         <InstallGuide />
       </section>
+
+      <section className="settings">
+        <h2>Version</h2>
+        <VersionLine />
+      </section>
+    </>
+  );
+}
+
+/**
+ * Which copy of the app this is. Circadian fetches new versions by itself, so this is for the day
+ * something looks out of date: it says what is running, and can ask for a newer one on the spot.
+ */
+function VersionLine() {
+  const [state, setState] = useState<'idle' | 'asking' | 'latest' | 'found' | 'offline'>('idle');
+  const ask = () => {
+    setState('asking');
+    askForUpdate()
+      .then((found) => setState(found ? 'found' : 'latest'))
+      .catch(() => setState('offline'));
+  };
+  return (
+    <>
+      <p className="muted">
+        This is version {VERSION}. Circadian updates itself when you open it or come back to it.
+      </p>
+      <div className="actions">
+        <button type="button" className="btn btn-sm" onClick={ask} disabled={state === 'asking'}>
+          Check for a newer version
+        </button>
+        <span className="muted small" role="status">
+          {state === 'asking' && 'Checking.'}
+          {state === 'latest' && 'This is the newest version.'}
+          {state === 'found' && 'Found one. The page will reload in a moment.'}
+          {state === 'offline' && 'Could not check. Are you online?'}
+        </span>
+      </div>
     </>
   );
 }
