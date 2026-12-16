@@ -17,13 +17,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  # Building and publishing are two jobs. Done in one, the publish step sometimes asked for the built
+  # site a moment before GitHub had finished storing it, and failed with "Found 0 artifact(s)".
+  build:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,5 +35,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
