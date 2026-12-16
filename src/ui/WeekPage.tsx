@@ -28,6 +28,7 @@ import {
   type FormEvent,
   type ReactNode,
   type RefObject,
+  type SyntheticEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { addTask, assign, moveTask, setDone, type Dispatch } from '../app/actions';
@@ -244,8 +245,8 @@ export function WeekPage({ week, taskId }: { week: WeekId; taskId?: string }) {
       row?.kind === 'task' && !sunk(row.task);
 
     if (moved.kind === 'divider') {
-      // A line stays in its day, and needs something still to do on each side of it.
-      if (dest !== home || !toDo(above) || !toDo(below)) return;
+      // A line needs something still to do on each side of it, in whichever day it is dropped.
+      if (!toDo(above) || !toDo(below)) return;
       dispatch({ type: 'divider.move', week, id: moved.divider.id, before: below.task.id });
       return;
     }
@@ -589,12 +590,27 @@ function DividerRow({ divider, context }: { divider: Divider; context: RowContex
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: lineKey(divider.id) });
   const name = divider.label ? `Divider: ${divider.label}` : 'Divider';
+  // The whole line can be grabbed, not only its handle. Its name and Remove stay ordinary controls:
+  // pressing on those types or clicks, and never starts a drag.
+  const grab = Object.fromEntries(
+    Object.entries(listeners ?? {})
+      .filter(([event]) => event !== 'onKeyDown')
+      .map(([event, start]) => [
+        event,
+        (press: SyntheticEvent) => {
+          const on = press.target;
+          if (on instanceof Element && on.closest('[contenteditable], .divider-remove')) return;
+          start(press);
+        },
+      ]),
+  );
   return (
     <li
       ref={setNodeRef}
       className={`divider ${isDragging ? 'row-dragging' : ''}`}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       aria-label={name}
+      {...grab}
       // A tap anywhere on the band starts naming it, which also brings up Remove on a touch screen.
       onClick={(event) => {
         if (event.target instanceof HTMLElement && !event.target.closest('button, [contenteditable]'))

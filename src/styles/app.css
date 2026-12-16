@@ -780,8 +780,20 @@ a.row-title:hover {
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--day) 10%, var(--ground));
 }
+/* The whole line can be grabbed and dragged. A finger held on it picks it up; a quick swipe still scrolls. */
+.divider {
+  cursor: grab;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
 .divider .grip {
   opacity: 0.55;
+}
+.divider-name {
+  user-select: text;
+  -webkit-user-select: text;
 }
 .divider-line {
   flex: 1;

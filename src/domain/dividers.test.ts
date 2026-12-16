@@ -252,23 +252,23 @@ describe('dividers', () => {
     expect(shown(run(docs, move('e', WED, 'c', 'x')))).toBe('a b | e c d');
   });
 
-  it('can be dragged to another gap in its day', () => {
-    const docs = run({}, ...five, line('x', 'c'), tick('a'));
-    expect(shown(docs)).toBe('b | c d e a');
+  it('can be dragged to another gap, in its day or another', () => {
+    const docs = run({}, ...five, line('x', 'c', 'After lunch'), tick('a'));
+    expect(shown(docs)).toBe('b |After lunch c d e a');
     const moved = run(docs, { type: 'divider.move', week: W50, id: 'x', before: 'e' });
-    expect(shown(moved)).toBe('b c d | e a');
-    expect(stored(moved)).toBe('a b c d | e');
-    // Not onto another day, and not onto a task that already has a line.
-    const other = run(moved, add('t', THU), add('u', THU), line('y', 'c'), {
-      type: 'divider.move',
-      week: W50,
-      id: 'x',
-      before: 'u',
-    });
-    expect(stored(run(other, { type: 'divider.move', week: W50, id: 'x', before: 'c' }))).toBe(
-      'a b | c d | e',
+    expect(shown(moved)).toBe('b c d |After lunch e a');
+    expect(stored(moved)).toBe('a b c d |After lunch e');
+    // Not onto a task that already has a line.
+    const two = run(moved, line('y', 'c'));
+    expect(stored(run(two, { type: 'divider.move', week: W50, id: 'x', before: 'c' }))).toBe(
+      'a b | c d |After lunch e',
     );
-    expect(stored(other, THU)).toBe('t u');
+    // To another day, name and all. A spot at the top of a day divides nothing, so the line goes.
+    const other = run(moved, add('t', THU), add('u', THU));
+    const across = run(other, { type: 'divider.move', week: W50, id: 'x', before: 'u' });
+    expect(stored(across, THU)).toBe('t |After lunch u');
+    expect(stored(across)).toBe('a b c d e');
+    expect(stored(run(other, { type: 'divider.move', week: W50, id: 'x', before: 't' }), THU)).toBe('t u');
   });
 
   it('survives a file written by something that does not know about lines', () => {

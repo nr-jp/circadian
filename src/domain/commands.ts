@@ -390,10 +390,8 @@ export function apply(ws: Workspace, command: Command): void {
       const doc = ws.week(command.week);
       const line = doc.dividers.find((d) => d.id === command.id);
       const task = doc.tasks.find((t) => t.id === command.before && t.status !== 'dropped');
-      const from = doc.tasks.find((t) => t.id === line?.before);
-      // A line stays within its day, and never lands on a task that already has one.
-      if (!line || !task || !from || from.day !== task.day) return;
-      if (doc.dividers.some((d) => d !== line && d.before === task.id)) return;
+      // A line never lands on a task that already has one. It may move to another day of the week.
+      if (!line || !task || doc.dividers.some((d) => d !== line && d.before === task.id)) return;
       line.before = task.id;
       ws.saveWeek(doc);
       return;
