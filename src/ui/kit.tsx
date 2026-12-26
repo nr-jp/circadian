@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { weekdayOf } from '../domain/dates';
 import { useApp } from '../app/context';
+import { askForUpdate } from '../app/update';
 import { Arc, Loader } from './Arc';
 
 export function useTodayIndex() {
@@ -295,8 +296,75 @@ export function PageHeader({
         <h1>{title}</h1>
         {sub && <p>{sub}</p>}
       </div>
+      <RefreshButton />
       {children}
     </header>
+  );
+}
+
+const REFRESH_SAYS = {
+  idle: 'Refresh',
+  busy: 'Refreshing',
+  done: 'Up to date',
+  failed: 'Could not refresh',
+} as const;
+
+/**
+ * Fetches the latest now: anything Claude or another device has changed, and a newer version of the app
+ * if one is out. Circadian does both by itself every so often, so this is for when you do not want to
+ * wait, and for the phone app, which has no reload button of its own.
+ */
+export function RefreshButton() {
+  const { engine } = useApp();
+  const [state, setState] = useState<keyof typeof REFRESH_SAYS>('idle');
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const refresh = () => {
+    if (state === 'busy') return;
+    clearTimeout(timer.current);
+    setState('busy');
+    const started = Date.now();
+    // A newer app, when there is one, is fetched in the background and loads as soon as nothing is in
+    // progress. Not being able to ask for it is not a reason to call the refresh a failure.
+    void askForUpdate().catch(() => false);
+    engine
+      .refreshNow()
+      .then(
+        () => 'done' as const,
+        () => 'failed' as const,
+      )
+      .then((result) => {
+        // Long enough to see that something happened, even when the answer comes back at once.
+        timer.current = setTimeout(
+          () => {
+            setState(result);
+            timer.current = setTimeout(() => setState('idle'), result === 'failed' ? 5000 : 1500);
+          },
+          Math.max(0, 600 - (Date.now() - started)),
+        );
+      });
+  };
+
+  return (
+    <button
+      type="button"
+      className={`btn btn-refresh is-${state}`}
+      onClick={refresh}
+      aria-label={REFRESH_SAYS[state]}
+      title={state === 'failed' ? 'Could not refresh. Are you online?' : REFRESH_SAYS[state]}
+    >
+      <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+        <g fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M15.2 11.1a6.5 6.5 0 1 1-1.5-6.8l3 2.9" />
+          <path d="M16.7 3v4.2h-4.2" />
+        </g>
+      </svg>
+      {state === 'failed' && <span>Could not refresh</span>}
+      <span className="sr-only" role="status">
+        {state === 'idle' ? '' : REFRESH_SAYS[state]}
+      </span>
+    </button>
   );
 }
 

@@ -92,9 +92,25 @@ export class Engine {
     void this.flush();
   }
 
-  /** Picks up changes made elsewhere, for example by Claude. */
+  /** Picks up changes made elsewhere, for example by Claude. Skipped quietly while a change is being saved. */
   async refresh(): Promise<void> {
-    if (this.flushing || this.queue.length || !this.loaded.size) return;
+    if (this.flushing || this.queue.length) return;
+    await this.pull();
+  }
+
+  /**
+   * Picks up changes made elsewhere because the person asked for it now. It first lets anything being
+   * saved finish. It fails, and says so, when the data cannot be reached or changes are still waiting
+   * to go out, so the button that asked can tell the person.
+   */
+  async refreshNow(): Promise<void> {
+    await this.settled();
+    if (this.queue.length) throw new Error('Changes are waiting to be saved.');
+    await this.pull();
+  }
+
+  private async pull(): Promise<void> {
+    if (!this.loaded.size) return;
     const revision = await this.store.revision();
     if (revision === this.lastRevision) return;
     const snapshot = await this.store.read([...this.loaded]);

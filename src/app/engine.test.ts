@@ -83,4 +83,19 @@ describe('Engine', () => {
     await engine.refresh();
     expect(titles(engine)).toEqual(['from claude']);
   });
+
+  it('refreshes on request: saves what is in hand first, then picks up the rest', async () => {
+    const store = new LocalStore('t', memoryStorage());
+    const engine = new Engine(store);
+    await engine.ensure([paths.week(W50)]);
+    const claude = new Engine(store);
+    claude.dispatch(add('from claude'));
+    await claude.settled();
+    engine.dispatch(add('mine'));
+    // The background refresh steps aside while a change is being saved. The button does not.
+    await engine.refresh();
+    await engine.refreshNow();
+    expect(titles(engine).sort()).toEqual(['from claude', 'mine']);
+    expect(engine.getSnapshot().pending).toBe(0);
+  });
 });

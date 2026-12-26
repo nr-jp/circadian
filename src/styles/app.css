@@ -562,6 +562,38 @@ textarea {
 .page-title {
   flex: 1 1 260px;
 }
+/* Refresh: a round button at the start of every page's buttons. Its arrow turns while it fetches. */
+.btn-refresh {
+  flex: none;
+  width: var(--tap);
+  padding: 0;
+  color: var(--muted);
+}
+.btn-refresh:hover {
+  color: var(--ink);
+}
+.btn-refresh.is-busy svg {
+  animation: refresh-turn 0.8s linear infinite;
+}
+.btn-refresh.is-done {
+  color: var(--ink);
+}
+.btn-refresh.is-failed {
+  width: auto;
+  padding: 0 14px 0 12px;
+  color: var(--ink);
+}
+@keyframes refresh-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-refresh.is-busy svg {
+    animation: none;
+    opacity: 0.45;
+  }
+}
 .page-title h1 {
   font-size: 28px;
   font-weight: 400;
@@ -1560,11 +1592,22 @@ a.row-done:hover {
     font-size: 16px;
     line-height: 1;
   }
+  /* The title takes the row and leaves room for Refresh at its right. The page's own buttons go below. */
   .page-title {
-    flex-basis: 100%;
+    flex: 1 1 calc(100% - 60px);
+    min-width: 0;
   }
   .page-header .btn {
     min-height: 44px;
+  }
+  .page-header .btn-refresh {
+    align-self: flex-start;
+  }
+  .page-header .btn-refresh:not(.is-failed) {
+    width: 44px;
+  }
+  .page-header .btn-refresh.is-failed {
+    flex-basis: 100%;
   }
   .row {
     padding: 6px 6px 6px 12px;
