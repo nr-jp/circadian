@@ -119,12 +119,12 @@ export function projectName(ws: Workspace, id: string | null): string | null {
 }
 
 /**
- * Where "move to the next day" sends a task: the day after its own, but never a day that has already passed.
- * A task with no day goes to today, or to Monday when its week has not started yet.
+ * Where "move to the next day" sends a task: always the day after its own, one section down the board,
+ * whatever today is. Sunday goes to Monday of the following week. A task with no day goes to the first
+ * day of the week it is shown in.
  */
-export function nextDay(task: Pick<Task, 'day'>, week: WeekId, now: ISODate): ISODate {
-  const next = task.day ? addDays(task.day, 1) : (weekDays(week)[0] ?? now);
-  return next < now ? now : next;
+export function nextDay(task: Pick<Task, 'day'>, week: WeekId): ISODate {
+  return task.day ? addDays(task.day, 1) : weekDays(week)[0]!;
 }
 
 /**

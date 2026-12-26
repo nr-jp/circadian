@@ -112,21 +112,19 @@ describe('done last', () => {
 });
 
 describe('next day', () => {
-  const today = '2026-12-10'; // a Thursday
   it('moves a task one day on', () => {
-    expect(nextDay({ day: '2026-12-10' }, W50, today)).toBe('2026-12-11');
-    expect(nextDay({ day: '2026-12-11' }, W50, today)).toBe('2026-12-12');
+    expect(nextDay({ day: '2026-12-10' }, W50)).toBe('2026-12-11');
+    expect(nextDay({ day: '2026-12-11' }, W50)).toBe('2026-12-12');
   });
   it('crosses into the next week from Sunday', () => {
-    expect(nextDay({ day: '2026-12-13' }, W50, today)).toBe('2026-12-14');
+    expect(nextDay({ day: '2026-12-13' }, W50)).toBe('2026-12-14');
   });
-  it('never lands on a day that has passed', () => {
-    expect(nextDay({ day: '2026-12-07' }, W50, today)).toBe(today);
-    expect(nextDay({ day: '2026-12-01' }, W49, today)).toBe(today);
+  it('is always the day after, never today, even for a task left on a day that has passed', () => {
+    expect(nextDay({ day: '2026-12-07' }, W50)).toBe('2026-12-08');
+    expect(nextDay({ day: '2026-12-01' }, W49)).toBe('2026-12-02');
   });
-  it('sends a task with no day to today, or to Monday of a week still to come', () => {
-    expect(nextDay({ day: null }, W50, today)).toBe(today);
-    expect(nextDay({ day: null }, '2026-W51', today)).toBe('2026-12-14');
-    expect(nextDay({ day: null }, W49, today)).toBe(today);
+  it('sends a task with no day to the first day of its week', () => {
+    expect(nextDay({ day: null }, W50)).toBe('2026-12-07');
+    expect(nextDay({ day: null }, '2026-W51')).toBe('2026-12-14');
   });
 });

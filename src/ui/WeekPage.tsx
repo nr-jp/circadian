@@ -38,7 +38,6 @@ import { missingOccurrences, staleOccurrences } from '../domain/commands';
 import { lineKey } from '../domain/dividers';
 import { newId } from '../domain/ids';
 import {
-  addDays,
   formatDayMonth,
   formatStamp,
   formatTime,
@@ -713,13 +712,8 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
   const rule = task.recurringId ? view.recurring.find((r) => r.id === task.recurringId) : undefined;
   const taskHref = href({ name: 'week', week, taskId: task.id });
   const comments = task.comments.length;
-  const next = nextDay(task, week, today);
-  const nextName =
-    next === today
-      ? 'today'
-      : next === addDays(today, 1)
-        ? 'tomorrow'
-        : `${WEEKDAY_NAMES[weekdayOf(next)]} ${formatDayMonth(next)}`;
+  const next = nextDay(task, week);
+  const nextName = `${WEEKDAY_NAMES[weekdayOf(next)]} ${formatDayMonth(next)}`;
   // Counts the ticks, so ticking again replays the moment from the start.
   const [cheer, setCheer] = useState(0);
   useEffect(() => {
@@ -786,8 +780,8 @@ function RowContent({ task, context }: { task: Task; context: RowContext }) {
         <button
           type="button"
           className="btn btn-sm btn-icon row-next"
-          title={`Move to ${nextName}`}
-          aria-label={`Move to ${nextName}: ${task.title}`}
+          title={`Move to the next day, ${nextName}`}
+          aria-label={`Move to the next day, ${nextName}: ${task.title}`}
           onClick={() => moveTask(dispatch, week, task.id, { day: next })}
         >
           {/* From where it is now (the dot), across and down to the next day. Not a plain down arrow, which reads as "download". */}
